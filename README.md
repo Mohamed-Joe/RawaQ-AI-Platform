@@ -94,3 +94,10 @@ Pre-release. The API, web console and CLI run on Linux and are published on npm.
 See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md). Licensed under Apache-2.0.
 
 © 2027 RawaQ AI Platform. All rights reserved.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/web/assets/signature-dark.svg">
+    <img src="apps/web/assets/signature-light.svg" alt="Signature of Mr. Joe, copyright 2027" width="260">
+  </picture>
+</p>
