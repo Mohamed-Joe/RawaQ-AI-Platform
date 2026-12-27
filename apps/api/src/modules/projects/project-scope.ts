@@ -1,4 +1,4 @@
-import { ForbiddenError } from "@free-ai/shared";
+import { ForbiddenError } from "@rawaq/shared";
 import { withTenantTransaction } from "../../infrastructure/database/transaction";
 import type { Prisma } from "@prisma/client";
 

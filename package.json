@@ -1,5 +1,5 @@
 {
-  "name": "free-online-ai-platform-workspace",
+  "name": "rawaq-ai-workspace",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
@@ -9,19 +9,19 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p apps/api/tsconfig.json",
-    "web:dev": "pnpm --filter @free-ai/web dev",
-    "web:start": "pnpm --filter @free-ai/web dev",
-    "web:build": "pnpm --filter @free-ai/web build",
-    "web:typecheck": "pnpm --filter @free-ai/web typecheck",
-    "api:build": "pnpm --filter @free-ai/shared build && pnpm --filter @free-ai/api build",
-    "api:start": "pnpm --filter @free-ai/api start",
-    "runtime:build": "pnpm --filter @free-ai/shared build && pnpm --filter @free-ai/ai-runtime build",
-    "runtime:typecheck": "pnpm --filter @free-ai/shared build && pnpm --filter @free-ai/ai-runtime typecheck",
+    "web:dev": "pnpm --filter @rawaq/web dev",
+    "web:start": "pnpm --filter @rawaq/web dev",
+    "web:build": "pnpm --filter @rawaq/web build",
+    "web:typecheck": "pnpm --filter @rawaq/web typecheck",
+    "api:build": "pnpm --filter @rawaq/shared build && pnpm --filter @rawaq/api build",
+    "api:start": "pnpm --filter @rawaq/api start",
+    "runtime:build": "pnpm --filter @rawaq/shared build && pnpm --filter @rawaq/ai-runtime build",
+    "runtime:typecheck": "pnpm --filter @rawaq/shared build && pnpm --filter @rawaq/ai-runtime typecheck",
     "prisma:validate": "prisma validate --schema apps/api/prisma/schema.prisma",
     "prisma:generate": "prisma generate --schema apps/api/prisma/schema.prisma",
     "prisma:migrate:deploy": "prisma migrate deploy --schema apps/api/prisma/schema.prisma",
-    "cli:build": "pnpm --filter free-online-ai-platform build",
-    "cli:check": "pnpm --filter free-online-ai-platform check"
+    "cli:build": "pnpm --filter rawaq-ai build",
+    "cli:check": "pnpm --filter rawaq-ai check"
   },
   "pnpm": {
     "overrides": {

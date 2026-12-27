@@ -57,7 +57,7 @@ export function assertSafeApplicationRole(databaseUrl) {
   const role = inspectRole(databaseUrl);
   if (!role.ok) throw new CliError(`Cannot connect to the database (${role.error}). URL: ${redact(databaseUrl)}`, 2);
   if (role.rolsuper || role.rolbypassrls) {
-    throw new CliError("DATABASE_URL uses a superuser or BYPASSRLS role, which disables tenant isolation. Use a dedicated role: re-run 'free-ai install --admin-database-url <admin URL>' to create one.", 2);
+    throw new CliError("DATABASE_URL uses a superuser or BYPASSRLS role, which disables tenant isolation. Use a dedicated role: re-run 'rawaq install --admin-database-url <admin URL>' to create one.", 2);
   }
 }
 
@@ -71,20 +71,20 @@ export function provisionApplicationRole(adminUrl) {
   if (!database) throw new CliError("The admin database URL must include a database name.", 2);
   const password = randomBytes(24).toString("hex");
   const sql = `DO $$ BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'freeai_app') THEN
-    CREATE ROLE freeai_app LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rawaq_app') THEN
+    CREATE ROLE rawaq_app LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS;
   ELSE
-    ALTER ROLE freeai_app WITH LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS;
+    ALTER ROLE rawaq_app WITH LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS;
   END IF;
 END $$;
-GRANT CONNECT ON DATABASE ${quote(database)} TO freeai_app;
-ALTER DATABASE ${quote(database)} OWNER TO freeai_app;
-ALTER SCHEMA public OWNER TO freeai_app;
+GRANT CONNECT ON DATABASE ${quote(database)} TO rawaq_app;
+ALTER DATABASE ${quote(database)} OWNER TO rawaq_app;
+ALTER SCHEMA public OWNER TO rawaq_app;
 `;
   const result = runPrisma(["db", "execute", "--url", adminUrl, "--stdin"], { input: sql });
   if (result.status !== 0) throw new CliError("Could not create the application database role with the admin URL.", 2);
   const app = new URL(adminUrl);
-  app.username = "freeai_app";
+  app.username = "rawaq_app";
   app.password = password;
   app.search = "?schema=public";
   return app.toString();
@@ -108,7 +108,7 @@ function requireBypassRole(databaseUrl, what) {
   const role = inspectRole(databaseUrl);
   if (!role.ok) throw new CliError(`Cannot connect for ${what}: ${role.error}`, 2);
   if (!(role.rolsuper || role.rolbypassrls)) {
-    throw new CliError(`${what} needs a role with BYPASSRLS or superuser because tenant tables use FORCE ROW LEVEL SECURITY. Set BACKUP_DATABASE_URL (free-ai config set BACKUP_DATABASE_URL <url>) to a dedicated backup role. The application role must not be used.`, 3);
+    throw new CliError(`${what} needs a role with BYPASSRLS or superuser because tenant tables use FORCE ROW LEVEL SECURITY. Set BACKUP_DATABASE_URL (rawaq config set BACKUP_DATABASE_URL <url>) to a dedicated backup role. The application role must not be used.`, 3);
   }
 }
 
@@ -116,7 +116,7 @@ export async function createBackup(backupUrl, label) {
   for (const tool of ["pg_dump", "pg_restore"]) if (!toolExists(tool)) throw new CliError(`${tool} was not found on PATH. Install the PostgreSQL client tools.`, 2);
   requireBypassRole(backupUrl, "Backup");
   const p = await ensureDirs();
-  const name = `free-ai-${new Date().toISOString().replace(/[:.]/g, "-")}-v${label || VERSION}.dump`;
+  const name = `rawaq-${new Date().toISOString().replace(/[:.]/g, "-")}-v${label || VERSION}.dump`;
   const temporary = join(p.backups, `.${name}.tmp`);
   const env = pgEnv(backupUrl);
   const dump = spawnSync("pg_dump", ["--format=custom", "--no-owner", "--no-acl", `--file=${temporary}`], { env, stdio: "inherit", windowsHide: true });

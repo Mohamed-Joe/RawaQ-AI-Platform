@@ -7,8 +7,8 @@ import { build } from "esbuild";
 
 const cli = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = resolve(cli, "..", "..");
-const shared = spawnSync("pnpm", ["--filter", "@free-ai/shared", "build"], { cwd: repo, stdio: "inherit", shell: process.platform === "win32" });
-if (shared.status !== 0) throw new Error("Building @free-ai/shared failed");
+const shared = spawnSync("pnpm", ["--filter", "@rawaq/shared", "build"], { cwd: repo, stdio: "inherit", shell: process.platform === "win32" });
+if (shared.status !== 0) throw new Error("Building @rawaq/shared failed");
 
 await rm(join(cli, "app"), { recursive: true, force: true });
 await rm(join(cli, "prisma"), { recursive: true, force: true });

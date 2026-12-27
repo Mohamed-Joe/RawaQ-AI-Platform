@@ -1,11 +1,11 @@
-# Free Online AI Platform Runtime
+# RawaQ AI Runtime
 
 The Runtime is a separately installed, unprivileged Linux worker. It enrolls with the API, sends heartbeats, polls for authorized jobs, reports progress/results, observes cancellation, and executes only registered job handlers.
 
 ## Implemented job handlers
 
 - `RUNTIME_HEALTH_CHECK`: returns basic local runtime health and host metadata.
-- `WORKSPACE_LIST`, `WORKSPACE_READ`, `WORKSPACE_WRITE`, and `WORKSPACE_DELETE`: available only when a local workspace-binding file is configured with `FREEAI_WORKSPACE_BINDINGS_FILE`.
+- `WORKSPACE_LIST`, `WORKSPACE_READ`, `WORKSPACE_WRITE`, and `WORKSPACE_DELETE`: available only when a local workspace-binding file is configured with `RAWAQ_WORKSPACE_BINDINGS_FILE`.
 - `SANDBOX_PROCESS`: available only through a configured workspace binding, a locally allowlisted executable, effective server/local execute permission, explicit per-job approval, and the Linux Bubblewrap/prlimit sandbox.
 
 Workspace operations intersect server-granted permissions with local permissions. Local workspace paths, keys, permissions, and executable allowlists remain on the Runtime host; they are not uploaded to the API. Delete and process execution require explicit approval. File operations use Linux descriptor-anchored access to prevent path traversal and symlink escapes.
@@ -16,13 +16,13 @@ The current secure workspace implementation and process sandbox are Linux-only. 
 
 ## Run
 
-Build with `pnpm --filter @free-ai/ai-runtime build`. Start as a dedicated unprivileged OS account with:
+Build with `pnpm --filter @rawaq/ai-runtime build`. Start as a dedicated unprivileged OS account with:
 
-- `FREEAI_API_URL`: API base URL. HTTPS is required except for loopback development.
-- `FREEAI_PAIRING_CODE`: one-time pairing code for initial enrollment only.
-- `FREEAI_RUNTIME_IDENTITY_FILE`: optional identity-file path; defaults to `$HOME/.config/free-ai/runtime-device.json`.
-- `FREEAI_RUNTIME_HEARTBEAT_MS`: optional heartbeat interval from 1,000 to 60,000 ms; defaults to 5,000 ms.
-- `FREEAI_WORKSPACE_BINDINGS_FILE`: optional path to the local workspace-binding JSON file.
+- `RAWAQ_API_URL`: API base URL. HTTPS is required except for loopback development.
+- `RAWAQ_PAIRING_CODE`: one-time pairing code for initial enrollment only.
+- `RAWAQ_RUNTIME_IDENTITY_FILE`: optional identity-file path; defaults to `$HOME/.config/rawaq/runtime-device.json`.
+- `RAWAQ_RUNTIME_HEARTBEAT_MS`: optional heartbeat interval from 1,000 to 60,000 ms; defaults to 5,000 ms.
+- `RAWAQ_WORKSPACE_BINDINGS_FILE`: optional path to the local workspace-binding JSON file.
 
 The Runtime stores its device identity in an owner-only file and rejects unsafe file ownership/permissions. Pairing codes are consumed once. Never place credentials in source control, command history, or logs.
 
@@ -33,7 +33,7 @@ Protect the JSON file with owner-only permissions and keep it outside project re
 ```json
 {
   "project-a": {
-    "path": "/srv/free-ai/workspaces/project-a",
+    "path": "/srv/rawaq/workspaces/project-a",
     "workspaceKey": "provisioned-workspace-key",
     "permissions": {
       "read": true,

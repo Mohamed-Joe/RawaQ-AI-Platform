@@ -1,10 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { ProviderConnectService } from "./modules/providers/provider-connect.service";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z, ZodError } from "zod";
+import { GitHubIntegrationService } from "./modules/integrations/github.service";
 import { Prisma } from "@prisma/client";
 import { prisma, disconnectDatabase } from "./infrastructure/database/prisma";
 import { authenticateRequest, readCookie } from "./middleware/authentication.middleware";
 import { IdentityService } from "./modules/identity/identity.service";
+import { LocalAccessService } from "./modules/identity/local-access.service";
 import { AuthenticationService } from "./modules/authentication/authentication.service";
 import { ProjectService } from "./modules/projects/project.service";
 import { TasksService } from "./modules/projects/tasks.service";
@@ -33,11 +36,14 @@ import { AuditService } from "./modules/audit/audit.service";
 import { withTenantTransaction } from "./infrastructure/database/transaction";
 
 const identity = new IdentityService();
+const localAccess = new LocalAccessService();
 const authentication = new AuthenticationService();
 const projects = new ProjectService();
 const tasks = new TasksService();
 const providerRuntime = createProviderRuntime();
 const providers = providerRuntime.management;
+const githubLink = new GitHubIntegrationService();
+const providerConnect = new ProviderConnectService(providers);
 const modelRepository = new PrismaModelRepository();
 const modelSelection = providerRuntime.modelSelection;
 const providerRouter = providerRuntime.router;
@@ -74,29 +80,16 @@ const audit = new AuditService();
 const MAX_BODY_BYTES = 1024 * 1024;
 const RATE_WINDOW_MS = 60_000;
 const requestCounts = new Map<string, { count: number; resetAt: number }>();
-const PublicSiteSettingsSchema = z.object({
-  platformName: z.string().trim().min(2).max(100),
-  platformDescription: z.string().trim().max(1000),
-  contactDescription: z.string().trim().max(1000),
-  contactEmail: z.union([z.literal(""), z.string().email().max(254)]),
-  contactUrl: z.union([z.literal(""), z.string().url().max(500)]),
-  supportUrl: z.union([z.literal(""), z.string().url().max(500)]),
-  footerText: z.string().trim().max(500),
-  socialLinks: z.array(z.object({ label: z.string().trim().min(1).max(60), url: z.string().url().max(500) }).strict()).max(10),
-  pageContent: z.object({ terms: z.string().max(20000), privacy: z.string().max(20000) }).strict(),
-}).strict();
 
 type Actor = { tenantId: string; userId: string; sessionId: string; passwordChangeRequired: boolean; csrfTokenHash: string | null; mechanism: "cookie" | "bearer"; token: string; expiresAt: Date };
 
 const openApi = {
   openapi: "3.1.0",
-  info: { title: "Free Online AI Platform API", version: "1.0.0", description: "Versioned control-plane API. AI provider calls remain behind the unified gateway." },
+  info: { title: "RawaQ AI API", version: "1.0.0", description: "Versioned control-plane API. AI provider calls remain behind the unified gateway." },
   servers: [{ url: `http://127.0.0.1:${process.env.API_PORT ?? 3000}` }],
   paths: {
     "/health": { get: { summary: "Database and API health", responses: { "200": { description: "Healthy" }, "503": { description: "Database unavailable" } } } },
     "/api/v1/auth/bootstrap/status": { get: { summary: "Check first-run owner setup availability", responses: { "200": { description: "Bootstrap availability only" } } } },
-    "/api/v1/public/site": { get: { summary: "Read the deployment owner's explicitly public website content", responses: { "200": { description: "Public-only platform content; provider credentials are never returned" } } } },
-    "/api/v1/admin/public-site": { get: { security: [{ bearerAuth: [] }], summary: "Read public website settings", responses: { "200": { description: "Owner-controlled public content" }, "401": { description: "Authentication required" }, "403": { description: "Platform management permission required" } } }, put: { security: [{ bearerAuth: [] }], summary: "Update public website content and contact links", responses: { "200": { description: "Saved public content" }, "401": { description: "Authentication required" }, "403": { description: "Platform management permission required" } } } },
     "/api/v1/auth/bootstrap": { post: { summary: "Create the first platform owner with a one-time bootstrap token", responses: { "201": { description: "First tenant and owner created" } } } },
     "/api/v1/auth/login": { post: { summary: "Create a tenant-scoped session", responses: { "200": { description: "Session token" }, "401": { description: "Invalid credentials" } } } },
     "/api/v1/auth/me": { get: { security: [{ bearerAuth: [] }], summary: "Read current session", responses: { "200": { description: "Session identity" } } } },
@@ -155,6 +148,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
   const known: Record<string, number> = {
     UNAUTHENTICATED: 401, FORBIDDEN: 403, PROJECT_ACCESS_DENIED: 403,
     PROJECT_NOT_FOUND: 404, API_KEY_NOT_FOUND: 404, API_KEY_LIMIT_REACHED: 409, API_KEY_NAME_INVALID: 400, API_KEY_EXPIRY_INVALID: 400, TASK_NOT_FOUND: 404, PROVIDER_NOT_FOUND: 404,
+    PROVIDER_CONNECT_UNAVAILABLE: 404, PROVIDER_CONNECT_STATE_INVALID: 400, PROVIDER_CONNECT_BUSY: 429, PROVIDER_CONNECT_REJECTED: 502,
     AGENT_NOT_FOUND: 404, AGENT_VERSION_NOT_FOUND: 404, AGENT_NOT_AVAILABLE: 404,
     PROJECT_KEY_ALREADY_EXISTS: 409, AGENT_KEY_ALREADY_EXISTS: 409,
     CATALOG_KEY_EXISTS: 409, CATALOG_KEY_RESERVED: 409, CATALOG_LIMIT_REACHED: 409, CATALOG_ENTRY_NOT_FOUND: 404, ROLE_SKILL_UNKNOWN: 400,
@@ -162,7 +156,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     INVALID_CREDENTIALS: 401, "Invalid credentials": 401, CSRF_ORIGIN_REJECTED: 403, CSRF_VALIDATION_FAILED: 403,
     PASSWORD_CHANGE_REQUIRED: 403, CURRENT_PASSWORD_INVALID: 400, PASSWORD_POLICY_REJECTED: 400,
     TENANT_NAME_INVALID: 400, TENANT_SLUG_INVALID: 400, EMAIL_INVALID: 400,
-    BOOTSTRAP_TOKEN_INVALID: 401, BOOTSTRAP_ALREADY_COMPLETED: 409, BOOTSTRAP_NOT_CONFIGURED: 503,
+    LOCAL_ACCESS_DENIED: 403, LOCAL_OWNER_NOT_FOUND: 404, BOOTSTRAP_TOKEN_INVALID: 401, BOOTSTRAP_ALREADY_COMPLETED: 409, BOOTSTRAP_NOT_CONFIGURED: 503,
     PLATFORM_MODEL_POLICY_MISSING: 503, AUTOMATIC_REFRESH_REQUIRES_DISCOVERY: 400,
     CUSTOM_PROVIDERS_DISABLED: 409, LOCAL_MODELS_DISABLED: 409,
     LOCAL_PROVIDER_ENDPOINT_REQUIRED: 400, LOCAL_PROVIDER_CONNECTOR_REQUIRED: 400,
@@ -179,7 +173,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     FREE_QUOTA_EXCEEDED: 429, FREE_QUOTA_NOT_ENFORCEABLE: 409,
     MODEL_NOT_AVAILABLE: 409, MODEL_PRIVACY_NOT_APPROVED: 409, MODEL_CAPABILITY_MISMATCH: 409,
     MODEL_OUTPUT_LIMIT_EXCEEDED: 400, MODEL_OPERATION_UNSUPPORTED: 400,
-    PROVIDER_AUTHENTICATION_FAILED: 502, PROVIDER_RATE_LIMITED: 429,
+    PROVIDER_AUTHENTICATION_FAILED: 502, PROVIDER_RATE_LIMITED: 429, PROVIDER_ACCOUNT_CREDIT_REQUIRED: 503,
     PROVIDER_TIMEOUT: 504, PROVIDER_NETWORK_ERROR: 502,
     PROVIDER_UPSTREAM_UNAVAILABLE: 502, PROVIDER_REQUEST_REJECTED: 502,
     PROVIDER_HEALTH_CHECK_REQUIRED: 409,
@@ -233,6 +227,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     PROVIDER_DESTINATION_NOT_ALLOWED: 400, PROVIDER_HEADERS_INVALID: 400, PROVIDER_KEY_INVALID: 400,
     PROVIDER_MESSAGES_REQUIRED: 400, PROVIDER_INPUT_REQUIRED: 400,
     PROVIDER_CREDENTIAL_MISSING: 409, PROVIDER_MODEL_DISCOVERY_UNSUPPORTED: 409,
+    GITHUB_TOKEN_INVALID: 400, GITHUB_NOT_CONNECTED: 409, GITHUB_REQUEST_FAILED: 502,
     PROVIDER_USAGE_UNSUPPORTED: 409, PROVIDER_USAGE_RESPONSE_INVALID: 502,
     PROJECT_PROVIDER_PERMISSION_DENIED: 403, PROVIDER_QUOTA_EXCEEDED: 429,
     // Upstream provider faults are gateway errors, not internal errors.
@@ -283,7 +278,7 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
 
 function rateLimit(request: IncomingMessage, route: string): boolean {
   const address = request.socket.remoteAddress ?? "unknown";
-  const sensitiveAuthRoute = route === "/api/v1/auth/login" || route === "/api/v1/auth/bootstrap";
+  const sensitiveAuthRoute = route === "/api/v1/auth/login" || route === "/api/v1/auth/bootstrap" || route === "/api/v1/auth/ticket" || route === "/api/v1/local/ticket" || route === "/api/v1/local/password";
   const bucket = sensitiveAuthRoute ? `auth:${route}:${address}` : `general:${address}`;
   const now = Date.now();
   let current = requestCounts.get(bucket);
@@ -304,14 +299,14 @@ function secureCookieFlags(): string { return `Path=/; SameSite=Strict${process.
 function setSessionCookies(response: ServerResponse, session: { token: string; tenantId: string; csrfToken: string; expiresAt: Date }): void {
   const maxAge = Math.max(0, Math.floor((session.expiresAt.getTime() - Date.now()) / 1000));
   response.setHeader("Set-Cookie", [
-    `freeai_session=${encodeURIComponent(`${session.tenantId}.${session.token}`)}; ${secureCookieFlags()}; HttpOnly; Max-Age=${maxAge}`,
-    `freeai_csrf=${encodeURIComponent(session.csrfToken)}; ${secureCookieFlags()}; Max-Age=${maxAge}`,
+    `rawaq_session=${encodeURIComponent(`${session.tenantId}.${session.token}`)}; ${secureCookieFlags()}; HttpOnly; Max-Age=${maxAge}`,
+    `rawaq_csrf=${encodeURIComponent(session.csrfToken)}; ${secureCookieFlags()}; Max-Age=${maxAge}`,
   ]);
 }
 function clearSessionCookies(response: ServerResponse): void {
   response.setHeader("Set-Cookie", [
-    `freeai_session=; ${secureCookieFlags()}; HttpOnly; Max-Age=0`,
-    `freeai_csrf=; ${secureCookieFlags()}; Max-Age=0`,
+    `rawaq_session=; ${secureCookieFlags()}; HttpOnly; Max-Age=0`,
+    `rawaq_csrf=; ${secureCookieFlags()}; Max-Age=0`,
   ]);
 }
 function safeEqual(left: string, right: string): boolean {
@@ -325,14 +320,14 @@ function requireRequestOrigin(request: IncomingMessage): void {
 function requirePreAuthCsrf(request: IncomingMessage): void {
   requireRequestOrigin(request);
   if (!request.headers.origin) return;
-  const cookie = readCookie(request, "freeai_csrf");
+  const cookie = readCookie(request, "rawaq_csrf");
   const header = request.headers["x-csrf-token"];
   if (!cookie || typeof header !== "string" || !safeEqual(cookie, header)) throw new Error("CSRF_VALIDATION_FAILED");
 }
 function requireActorCsrf(request: IncomingMessage, actor: Actor): void {
   requireRequestOrigin(request);
   if (actor.mechanism !== "cookie") return;
-  const cookie = readCookie(request, "freeai_csrf");
+  const cookie = readCookie(request, "rawaq_csrf");
   const header = request.headers["x-csrf-token"];
   if (!cookie || typeof header !== "string" || !safeEqual(cookie, header) || !actor.csrfTokenHash || !safeEqual(secretHash(header), actor.csrfTokenHash)) throw new Error("CSRF_VALIDATION_FAILED");
 }
@@ -384,7 +379,7 @@ async function route(request: IncomingMessage, response: ServerResponse, request
 
   if (path === "/api/v1/auth/csrf" && method === "GET") {
     const csrfToken = randomBytes(32).toString("base64url");
-    const cookie = readCookie(request, "freeai_session");
+    const cookie = readCookie(request, "rawaq_session");
     if (cookie) {
       const separator = cookie.indexOf(".");
       const tenantId = separator > 0 ? cookie.slice(0, separator) : "";
@@ -395,7 +390,7 @@ async function route(request: IncomingMessage, response: ServerResponse, request
         setSessionCookies(response, { token, tenantId: session.tenantId, csrfToken, expiresAt: session.expiresAt });
       }
     }
-    if (!response.hasHeader("Set-Cookie")) response.setHeader("Set-Cookie", `freeai_csrf=${encodeURIComponent(csrfToken)}; ${secureCookieFlags()}; Max-Age=${12 * 60 * 60}`);
+    if (!response.hasHeader("Set-Cookie")) response.setHeader("Set-Cookie", `rawaq_csrf=${encodeURIComponent(csrfToken)}; ${secureCookieFlags()}; Max-Age=${12 * 60 * 60}`);
     send(response, 200, { csrfToken }, requestId);
     return;
   }
@@ -428,8 +423,41 @@ async function route(request: IncomingMessage, response: ServerResponse, request
       bootstrapToken: z.string().min(32).max(256),
       tenantName: z.string().min(2).max(120),
       tenantSlug: z.string().min(3).max(60),
+      localOwner: z.boolean().optional(),
     }).strict().parse(await readJson(request));
     send(response, 201, await identity.bootstrapOwner(input), requestId);
+    return;
+  }
+  if (path === "/api/v1/local/ticket" && method === "POST") {
+    // Only the CLI on this machine may ask: direct loopback connection plus the machine-local secret.
+    const address = request.socket.remoteAddress ?? "";
+    const loopback = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address) && !request.headers["x-forwarded-for"];
+    const supplied = request.headers["x-local-admin-token"];
+    if (!loopback || typeof supplied !== "string" || !localAccess.verifySecret(supplied)) throw new Error("LOCAL_ACCESS_DENIED");
+    const input = z.object({ tenantId: z.string().uuid() }).strict().parse(await readJson(request));
+    send(response, 201, await localAccess.mintOwnerTicket(input.tenantId), requestId);
+    return;
+  }
+  if (path === "/api/v1/local/password" && method === "POST") {
+    const address = request.socket.remoteAddress ?? "";
+    const loopback = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address) && !request.headers["x-forwarded-for"];
+    const supplied = request.headers["x-local-admin-token"];
+    if (!loopback || typeof supplied !== "string" || !localAccess.verifySecret(supplied)) throw new Error("LOCAL_ACCESS_DENIED");
+    const input = z.object({ tenantId: z.string().uuid(), password: z.string().min(12).max(1024) }).strict().parse(await readJson(request));
+    send(response, 200, await localAccess.setOwnerPassword(input.tenantId, input.password), requestId);
+    return;
+  }
+  if (path === "/api/v1/auth/ticket" && method === "POST") {
+    requirePreAuthCsrf(request);
+    const body = z.object({ ticket: z.string().min(32).max(128) }).strict().parse(await readJson(request));
+    const redeemed = localAccess.redeem(body.ticket);
+    if (!redeemed) throw new Error("INVALID_CREDENTIALS");
+    const result = await authentication.startLocalSession(redeemed.tenantId, redeemed.userId, {
+      ...(request.socket.remoteAddress ? { ipAddress: request.socket.remoteAddress } : {}),
+      ...(request.headers["user-agent"] ? { userAgent: request.headers["user-agent"] } : {}),
+    });
+    setSessionCookies(response, { ...result, tenantId: result.user.tenantId });
+    send(response, 200, { csrfToken: result.csrfToken, expiresAt: result.expiresAt, mustChangePassword: result.mustChangePassword, user: result.user }, requestId);
     return;
   }
   if (path === "/api/v1/auth/login" && method === "POST") {
@@ -444,18 +472,11 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     return;
   }
 
-  if (path === "/api/v1/public/site" && method === "GET") {
-    const row = await prisma.platformPublicSettings.findUnique({ where: { id: 1 }, select: { value: true } });
-    const publicSettings = PublicSiteSettingsSchema.safeParse(row?.value);
-    send(response, 200, publicSettings.success ? publicSettings.data : {}, requestId);
-    return;
-  }
-
   const authenticatedActor = await actorFor(request);
   const actor = { ...authenticatedActor, projectId: "" };
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) requireActorCsrf(request, actor);
   if (actor.mechanism === "cookie" && path !== "/api/v1/auth/logout") {
-    const csrfToken = readCookie(request, "freeai_csrf");
+    const csrfToken = readCookie(request, "rawaq_csrf");
     if (csrfToken) setSessionCookies(response, { token: actor.token, tenantId: actor.tenantId, csrfToken, expiresAt: actor.expiresAt });
   }
   if (actor.passwordChangeRequired && !((path === "/api/v1/auth/me" && method === "GET") || (path === "/api/v1/auth/password" && method === "POST") || (path === "/api/v1/auth/logout" && method === "POST"))) {
@@ -480,24 +501,6 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     return;
   }
   if (path.startsWith("/api/v1/admin/")) await authorization.assertPermission(actor.tenantId, actor.userId, "platform.manage");
-  if (path === "/api/v1/admin/public-site" && method === "GET") {
-    const row = await prisma.platformPublicSettings.findUnique({ where: { id: 1 }, select: { value: true } });
-    const publicSettings = PublicSiteSettingsSchema.safeParse(row?.value);
-    send(response, 200, publicSettings.success ? publicSettings.data : {}, requestId);
-    return;
-  }
-  if (path === "/api/v1/admin/public-site" && method === "PUT") {
-    const input = PublicSiteSettingsSchema.parse(await readJson(request));
-    for (const urlValue of [input.contactUrl, input.supportUrl, ...input.socialLinks.map((link) => link.url)]) {
-      const parsed = new URL(urlValue || "https://invalid.example");
-      if (parsed.protocol !== "https:") throw new Error("PUBLIC_URL_MUST_USE_HTTPS");
-    }
-    const value = input as Prisma.InputJsonValue;
-    await prisma.platformPublicSettings.upsert({ where: { id: 1 }, create: { id: 1, value }, update: { value } });
-    await audit.record({ tenantId: actor.tenantId, actorUserId: actor.userId, action: "PUBLIC_SITE_SETTINGS_UPDATED", resourceType: "platform_public_settings", resourceId: "1" });
-    send(response, 200, input, requestId);
-    return;
-  }
   if (path === "/api/v1/admin/users" && method === "GET") {
     const items = await withTenantTransaction({ tenantId: actor.tenantId, userId: actor.userId }, (tx) => tx.user.findMany({
       where: { tenantId: actor.tenantId }, orderBy: { createdAt: "asc" },
@@ -612,7 +615,7 @@ async function route(request: IncomingMessage, response: ServerResponse, request
   }
   if (path === "/api/v1/runtime/jobs" && method === "POST") {
     const queued = await runtimeManagement.enqueueJob(actor, await readJson(request));
-    send(response, "approvalRequired" in queued ? 202 : 201, "approvalRequired" in queued ? { code: "APPROVAL_REQUIRED", approvalId: queued.approvalId, message: "Approve this action (free-ai approvals approve, or the project page), then repeat the same request." } : queued, requestId);
+    send(response, "approvalRequired" in queued ? 202 : 201, "approvalRequired" in queued ? { code: "APPROVAL_REQUIRED", approvalId: queued.approvalId, message: "Approve this action (rawaq approvals approve, or the project page), then repeat the same request." } : queued, requestId);
     return;
   }
   const runtimeDeviceActionMatch = path.match(/^\/api\/v1\/runtime\/devices\/([a-f0-9-]+)\/(revoke|projects\/([a-zA-Z0-9_-]+)\/(grant|revoke))$/i);
@@ -792,6 +795,20 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     send(response, 201, await tasks.create(actor, taskMatch[1]!, await readJson(request)), requestId);
     return;
   }
+  if (path === "/api/v1/provider-connect" && method === "GET") {
+    send(response, 200, { items: providerConnect.available() }, requestId);
+    return;
+  }
+  if (path === "/api/v1/provider-connect/complete" && method === "POST") {
+    const input = z.object({ state: z.string().min(16).max(128), code: z.string().min(1).max(2048) }).strict().parse(await readJson(request));
+    send(response, 201, await providerConnect.complete(actor, input), requestId);
+    return;
+  }
+  const providerConnectMatch = path.match(/^\/api\/v1\/provider-connect\/([a-z]+)\/start$/);
+  if (providerConnectMatch && method === "POST") {
+    send(response, 200, await providerConnect.start(actor, providerConnectMatch[1]!), requestId);
+    return;
+  }
   const providerMatch = path.match(/^\/api\/v1\/providers$/);
   if (providerMatch && method === "GET") {
     send(response, 200, { items: await providers.list(actor) }, requestId);
@@ -806,6 +823,12 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     send(response, 200, await providers.getFreeLLMAPIUsage(actor, providerUsageMatch[1]!), requestId);
     return;
   }
+  if (path === "/api/v1/integrations/github") {
+    if (method === "GET") { send(response, 200, await githubLink.status(actor), requestId); return; }
+    if (method === "POST") { const input = z.object({ token: z.string().min(10).max(512) }).strict().parse(await readJson(request)); send(response, 200, await githubLink.connect(actor, input.token), requestId); return; }
+    if (method === "DELETE") { send(response, 200, await githubLink.disconnect(actor), requestId); return; }
+  }
+  if (path === "/api/v1/integrations/github/repositories" && method === "GET") { send(response, 200, { items: await githubLink.repositories(actor) }, requestId); return; }
   const providerActionMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/(test-connection|enable|disable|rotate-key|revoke-key)$/);
   if (providerActionMatch && method === "POST") {
     const [, providerId, action] = providerActionMatch;
@@ -859,6 +882,10 @@ async function route(request: IncomingMessage, response: ServerResponse, request
   }
   if (path === "/api/v1/platform/model-policies" && method === "PUT") {
     send(response, 200, await providers.setPlatformModelPolicy(actor, await readJson(request)), requestId);
+    return;
+  }
+  if (path === "/api/v1/models/warnings" && method === "GET") {
+    send(response, 200, await providers.getModelWarnings(actor), requestId);
     return;
   }
   if (path === "/api/v1/models/route-preview" && method === "POST") {
@@ -1024,7 +1051,7 @@ if (require.main === module) {
   const port = Number(process.env.API_PORT ?? 3000);
   const host = process.env.API_HOST ?? "127.0.0.1";
   const server = createApiServer();
-  server.listen(port, host, () => process.stdout.write(`Free Online AI Platform API listening on http://${host}:${port}\n`));
+  server.listen(port, host, () => process.stdout.write(`RawaQ AI API listening on http://${host}:${port}\n`));
   const shutdown = () => server.close(async () => { await disconnectDatabase(); process.exit(0); });
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);

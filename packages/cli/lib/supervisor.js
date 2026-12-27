@@ -35,7 +35,7 @@ export async function startSupervisor() {
     await sleep(1000);
     if (await probe(`${apiUrl(config)}/health`) && await probe(`${webUrl(config)}/health`)) return { alreadyRunning: false };
   }
-  throw new CliError("Services did not become healthy within 90 seconds. Run 'free-ai status' and 'free-ai logs'.", 3);
+  throw new CliError("Services did not become healthy within 90 seconds. Run 'rawaq status' and 'rawaq logs'.", 3);
 }
 
 export async function stopSupervisor() {
@@ -71,7 +71,8 @@ export async function runSupervisor() {
   const config = await requireConfig();
   await ensureDirs();
   const p = paths();
-  const env = { ...process.env, ...config };
+  // The web server reads the local owner file to open the console on this computer without a sign-in form.
+  const env = { ...process.env, ...config, RAWAQ_LOCAL_OWNER_FILE: p.localOwner };
   const services = [
     { name: "api", file: join(APP_DIR, "api.cjs") },
     { name: "web", file: join(APP_DIR, "web", "server.mjs") }

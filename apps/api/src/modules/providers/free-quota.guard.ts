@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { withTenantTransaction } from "../../infrastructure/database/transaction";
 import type { FreeQuotaPolicy } from "./model-tier";
 import type { ProviderRequestScope } from "./provider.types";
@@ -18,6 +19,43 @@ export interface FreeQuotaGuard {
 /** Default guard: limited-free models are refused because nothing enforces their limit. */
 export class DenyFreeQuotaGuard implements FreeQuotaGuard {
   async reserve(): Promise<() => void> { throw new Error("FREE_QUOTA_NOT_ENFORCEABLE"); }
+}
+
+export interface QuotaLimitUsage {
+  limit: string;
+  used: number;
+  allowed: number;
+  remaining: number;
+  state: "OK" | "LOW" | "EXHAUSTED";
+}
+
+/** Recorded use of every limit of one model. Tokens the provider did not report are not included. */
+export async function readQuotaUsage(
+  tx: Prisma.TransactionClient,
+  target: { tenantId: string; providerId: string; modelRowId: string; policy: FreeQuotaPolicy },
+  now = new Date(),
+): Promise<QuotaLimitUsage[]> {
+  const since = {
+    Minute: new Date(now.getTime() - 60_000),
+    Day: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())),
+    Month: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+  };
+  const result: QuotaLimitUsage[] = [];
+  for (const [limit, allowed] of Object.entries(target.policy)) {
+    const window = limit.endsWith("Minute") ? since.Minute : limit.endsWith("Day") ? since.Day : since.Month;
+    const where = { tenantId: target.tenantId, providerId: target.providerId, providerModelId: target.modelRowId, createdAt: { gte: window } };
+    let used: number;
+    if (limit.startsWith("requests")) used = await tx.providerUsage.count({ where });
+    else {
+      const sums = await tx.providerUsage.aggregate({ _sum: { inputTokens: true, outputTokens: true }, where });
+      used = (sums._sum.inputTokens ?? 0) + (sums._sum.outputTokens ?? 0);
+    }
+    result.push({
+      limit, used, allowed, remaining: Math.max(0, allowed - used),
+      state: used >= allowed ? "EXHAUSTED" : used >= allowed * 0.8 ? "LOW" : "OK",
+    });
+  }
+  return result;
 }
 
 /**

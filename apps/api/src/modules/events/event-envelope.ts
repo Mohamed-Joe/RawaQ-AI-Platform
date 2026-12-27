@@ -1,5 +1,5 @@
-import type { PlatformEvent } from "@free-ai/contracts";
-import { createId } from "@free-ai/shared";
+import type { PlatformEvent } from "@rawaq/contracts";
+import { createId } from "@rawaq/shared";
 
 export function createEvent<T>(
   type: string,

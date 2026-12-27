@@ -61,21 +61,24 @@ export class PrismaProviderRepository implements ProviderRepository {
         freeTierStatus: true,
         contextWindow: true,
         maxOutputTokens: true,
-        inputPricePerMillion: true,
-        outputPricePerMillion: true,
       },
     }));
     if (!model) return null;
     return {
       ...model,
-      inputPricePerMillion: model.inputPricePerMillion === null ? null : Number(model.inputPricePerMillion),
-      outputPricePerMillion: model.outputPricePerMillion === null ? null : Number(model.outputPricePerMillion),
       capabilities: Array.isArray(model.capabilities)
         ? model.capabilities.filter((value): value is string => typeof value === "string")
         : [],
       billingMode: model.billingMode as ProviderRecord["billingMode"],
       freeTierStatus: model.freeTierStatus as ProviderRecord["freeTierStatus"],
     };
+  }
+
+  async excludePaidModel(providerId: string, modelRowId: string, scope: ProviderRequestScope) {
+    await withTenantTransaction(scope, (tx) => tx.providerModel.updateMany({
+      where: { id: modelRowId, providerId, billingMode: { not: "SELF_HOSTED" } },
+      data: { enabled: false, availability: "UNKNOWN", billingMode: "PAY_PER_TOKEN", freeTierStatus: "PAID" },
+    }));
   }
 }
 

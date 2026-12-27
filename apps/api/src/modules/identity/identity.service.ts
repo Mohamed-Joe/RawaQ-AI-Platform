@@ -23,6 +23,7 @@ export class IdentityService {
     bootstrapToken: string;
     tenantName: string;
     tenantSlug: string;
+    localOwner?: boolean | undefined;
   }) {
     const configuredToken = process.env.BOOTSTRAP_TOKEN;
     if (!configuredToken || configuredToken.length < 32) throw new Error("BOOTSTRAP_NOT_CONFIGURED");
@@ -44,7 +45,7 @@ export class IdentityService {
       if (!state || state.completed) throw new Error("BOOTSTRAP_ALREADY_COMPLETED");
       const tenant = await tx.tenant.create({ data: { id: tenantId, name: tenantName, slug: tenantSlug } });
       const user = await tx.user.create({
-        data: { tenantId, username, normalizedUsername, passwordHash, passwordChangeRequired: true },
+        data: { tenantId, username, normalizedUsername, passwordHash, passwordChangeRequired: input.localOwner !== true },
         select: { id: true, tenantId: true, email: true, username: true, status: true, createdAt: true },
       });
       const role = await tx.role.create({ data: { tenantId, name: "PLATFORM_OWNER", description: "Platform owner" } });

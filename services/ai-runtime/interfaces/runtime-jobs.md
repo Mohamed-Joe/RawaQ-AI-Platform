@@ -13,7 +13,7 @@ The API dispatches authenticated jobs to enrolled Runtime devices over outbound 
 | `WORKSPACE_DELETE` | Requires local workspace bindings | Deletes an approved file only when both local and server delete permissions allow it. |
 | `SANDBOX_PROCESS` | Requires local workspace bindings and Linux sandbox prerequisites | Runs an explicitly approved, locally allowlisted executable with bounded resources inside Bubblewrap/prlimit isolation. |
 
-Workspace handlers are registered only when `FREEAI_WORKSPACE_BINDINGS_FILE` is set and successfully loaded. Otherwise, only the health handler is available. Local paths, workspace keys, local permissions, and command allowlists remain on the Runtime host. Effective permissions are the intersection of local configuration and server grants.
+Workspace handlers are registered only when `RAWAQ_WORKSPACE_BINDINGS_FILE` is set and successfully loaded. Otherwise, only the health handler is available. Local paths, workspace keys, local permissions, and command allowlists remain on the Runtime host. Effective permissions are the intersection of local configuration and server grants.
 
 ## Cancellation and reporting
 

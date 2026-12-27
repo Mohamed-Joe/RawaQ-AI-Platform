@@ -18,7 +18,7 @@ export const ProviderFreeTierStatusSchema = z.enum([
 const ProviderDefinitionFieldsSchema = z.object({
   key: z.string().min(2).max(100).regex(/^[a-z0-9._-]+$/),
   name: z.string().min(2).max(160),
-  providerType: z.enum(["OPENAI_COMPATIBLE", "LOCAL_OPENAI_COMPATIBLE", "ANTHROPIC_MESSAGES", "OPENAI_RESPONSES"]),
+  providerType: z.enum(["OPENAI_COMPATIBLE", "LOCAL_OPENAI_COMPATIBLE"]),
   baseUrl: z.string().url().superRefine((value, context) => {
     let url: URL;
     try {
@@ -117,7 +117,6 @@ export const GatewayRequestSchema = z.object({
   input: z.unknown().optional(),
   parameters: z.record(z.string(), z.unknown()).default({}),
   requestId: z.string().min(1),
-  tier: z.enum(["FREE", "PAID"]).default("FREE"),
 }).strict().superRefine((value, context) => {
   const maxTokens = value.parameters.max_tokens;
   const maxCompletionTokens = value.parameters.max_completion_tokens;
@@ -159,8 +158,6 @@ export const ProviderModelDefinitionSchema = z.object({
     tokensPerDay: z.number().int().positive().optional(),
     tokensPerMonth: z.number().int().positive().optional(),
   }).strict().optional(),
-  inputPricePerMillion: z.number().nonnegative().nullable().optional(),
-  outputPricePerMillion: z.number().nonnegative().nullable().optional(),
   privacyApproved: z.boolean().default(false),
   officialDocumentationUrl: z.string().url().optional(),
   metadata: z.record(z.string(), z.unknown()).default({}).refine((value) => !("ecosystem" in value), "Use the validated top-level ecosystem field"),

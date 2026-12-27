@@ -44,10 +44,8 @@ export class PrismaModelRepository implements ModelRepository {
       return {
         models: rows.map(mapModel),
         freeModelsEnabled: policy.freeModelsEnabled === true,
-        paidModelsEnabled: policy.paidModelsEnabled === true,
         localModelsEnabled: platform?.localModelsEnabled === true,
         platformFreeModelsEnabled: platform?.freeModelsEnabled === true,
-        platformPaidModelsEnabled: platform?.paidModelsEnabled === true,
       };
     });
     return result.models.filter((model) => isModelVisibleUnderPolicy(model, result));
@@ -88,10 +86,8 @@ export function isModelVisibleUnderPolicy(
   model: Pick<ModelRecord, "billingMode" | "freeTierStatus" | "providerKey">,
   policy: {
     freeModelsEnabled: boolean;
-    paidModelsEnabled: boolean;
     localModelsEnabled?: boolean;
     platformFreeModelsEnabled?: boolean;
-    platformPaidModelsEnabled?: boolean;
   },
 ): boolean {
   if (model.billingMode === "SELF_HOSTED") {
@@ -100,11 +96,8 @@ export function isModelVisibleUnderPolicy(
       : false;
   }
   const free = (model.billingMode === "FREE" && model.freeTierStatus === "VERIFIED_FREE") || isQuotaLimited(model);
-  const paid = ["PAID", "PAY_PER_TOKEN", "PAY_PER_REQUEST", "SUBSCRIPTION"].includes(model.billingMode ?? "") || model.freeTierStatus === "PAID";
-  // Unknown pricing is never promoted into normal selectors.
-  return free
-    ? policy.freeModelsEnabled && policy.platformFreeModelsEnabled === true
-    : paid && policy.paidModelsEnabled && policy.platformPaidModelsEnabled === true;
+  // Paid and unknown models never reach a selector.
+  return free && policy.freeModelsEnabled && policy.platformFreeModelsEnabled === true;
 }
 
 function mapModel(row: Prisma.ProviderModelGetPayload<{
@@ -144,8 +137,6 @@ function mapModel(row: Prisma.ProviderModelGetPayload<{
     providerKey: row.provider.key,
     privacyApproved: row.privacyApproved,
     quotaPolicy: parseQuotaPolicy(row.rateLimits),
-    inputPricePerMillion: row.inputPricePerMillion == null ? null : Number(row.inputPricePerMillion),
-    outputPricePerMillion: row.outputPricePerMillion == null ? null : Number(row.outputPricePerMillion),
     qualityScore: score("quality"),
     latencyScore: score("latency"),
     reliabilityScore: score("reliability"),

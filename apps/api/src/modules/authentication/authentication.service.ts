@@ -49,6 +49,21 @@ export class AuthenticationService {
       throw new Error("INVALID_CREDENTIALS");
     }
 
+    return this.startSession(user, tenantId, options);
+  }
+
+  /** Session for an already verified identity (single-use local ticket). Same session rules as a password login. */
+  async startLocalSession(tenantId: string, userId: string, options: { ipAddress?: string; userAgent?: string } = {}) {
+    const user = await withTenantTransaction({ tenantId }, (tx) => tx.user.findFirst({ where: { id: userId, tenantId } }));
+    if (!user || user.status !== "ACTIVE" || (user.lockedUntil && user.lockedUntil > new Date())) throw new Error("INVALID_CREDENTIALS");
+    return this.startSession(user, tenantId, options);
+  }
+
+  private async startSession(
+    user: { id: string; tenantId: string; username: string; passwordChangeRequired: boolean },
+    tenantId: string,
+    options: { ipAddress?: string; userAgent?: string },
+  ) {
     const token = newSecret();
     const csrfToken = newSecret();
     const expiresAt = new Date(Date.now() + IDLE_SESSION_MS);

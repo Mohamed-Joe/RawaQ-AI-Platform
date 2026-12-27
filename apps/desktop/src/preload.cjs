@@ -1,6 +1,6 @@
 "use strict";
 const { contextBridge, ipcRenderer } = require("electron");
-if (process.isMainFrame && location.protocol === "file:") contextBridge.exposeInMainWorld("freeAI", Object.freeze({
+if (process.isMainFrame && location.protocol === "file:") contextBridge.exposeInMainWorld("rawaq", Object.freeze({
   status: () => ipcRenderer.invoke("platform:status"),
   installAndStart: (options) => ipcRenderer.invoke("platform:install-and-start", options),
   start: () => ipcRenderer.invoke("platform:start"),

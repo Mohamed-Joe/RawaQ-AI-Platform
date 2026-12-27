@@ -144,18 +144,33 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       throw new Error("PROVIDER_NETWORK_ERROR", { cause: error });
     }
     if (opened.status < 200 || opened.status >= 300) {
+      const detail = opened.status === 402 ? await readErrorHead(opened.chunks) : "";
       opened.close();
-      throw new Error(statusErrorCode(opened.status));
+      throw new Error(statusErrorCode(opened.status, this.baseUrl.hostname, detail));
     }
     return readChatStream(opened, request.signal);
   }
 
-  async discoverModels(credential: string, signal?: AbortSignal): Promise<string[]> {
+  async discoverCatalog(credential: string, signal?: AbortSignal): Promise<Array<{ id: string; pricing?: unknown; name?: string; contextLength?: number; maxOutput?: number; input?: string[]; output?: string[] }>> {
     const query = new URLSearchParams(this.options.modelDiscoveryQuery ?? {}).toString();
     const response = await this.request(`models${query ? `?${query}` : ""}`, undefined, credential, signal, "GET");
     return array(response.payload.data)
-      .map((model) => object(model).id)
-      .filter((id): id is string => typeof id === "string");
+      .map((model) => object(model))
+      .flatMap((model) => {
+        if (typeof model.id !== "string") return [];
+        const top = object(model.top_provider), arch = object(model.architecture);
+        const pos = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined;
+        const strs = (v: unknown) => array(v).filter((x): x is string => typeof x === "string").slice(0, 8);
+        return [{ id: model.id, pricing: model.pricing,
+          ...(typeof model.name === "string" ? { name: model.name.slice(0, 180) } : {}),
+          ...(pos(model.context_length) ? { contextLength: pos(model.context_length)! } : {}),
+          ...(pos(top.max_completion_tokens) ? { maxOutput: pos(top.max_completion_tokens)! } : {}),
+          input: strs(arch.input_modalities), output: strs(arch.output_modalities) }];
+      });
+  }
+
+  async discoverModels(credential: string, signal?: AbortSignal): Promise<string[]> {
+    return (await this.discoverCatalog(credential, signal)).map((model) => model.id);
   }
 
   async listModels(credential: string, signal?: AbortSignal) {
@@ -213,7 +228,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       throw new Error("PROVIDER_NETWORK_ERROR", { cause: error });
     }
 
-    if (status < 200 || status >= 300) throw new Error(statusErrorCode(status));
+    if (status < 200 || status >= 300) throw new Error(statusErrorCode(status, this.baseUrl.hostname, responseBody));
 
     let parsed: unknown;
     try {
@@ -226,10 +241,44 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   }
 }
 
-function statusErrorCode(status: number): string {
+/**
+ * OpenRouter answers 402 when the account or key lacks credits, and a negative balance blocks even its
+ * free models. That says nothing about the model's price, so it must not mark a free model as paid:
+ * a 402 from its in-flight budget is temporary (like a rate limit), any other 402 means the owner's
+ * OpenRouter account needs attention. https://openrouter.ai/docs/api-reference/limits
+ */
+function openRouterPaymentCode(body: string): string {
+  let source: unknown;
+  try {
+    const parsed: unknown = JSON.parse(body);
+    const error = isRecord(parsed) && isRecord(parsed.error) ? parsed.error : undefined;
+    source = error && isRecord(error.metadata) ? error.metadata.limit_source : undefined;
+  } catch { source = undefined; }
+  return source === "openrouter_in_flight_budget" ? "PROVIDER_RATE_LIMITED" : "PROVIDER_ACCOUNT_CREDIT_REQUIRED";
+}
+
+/** The first few kilobytes of an error response, enough to read its error object. */
+async function readErrorHead(chunks: AsyncIterable<Buffer | Uint8Array>, limit = 8192): Promise<string> {
+  const parts: Buffer[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of chunks) {
+      const part = Buffer.from(chunk);
+      parts.push(part);
+      size += part.length;
+      if (size >= limit) break;
+    }
+  } catch { /* an unreadable body reads as empty */ }
+  return Buffer.concat(parts).subarray(0, limit).toString("utf8");
+}
+
+function statusErrorCode(status: number, host = "", body = ""): string {
+  if (status === 402 && host === "openrouter.ai") return openRouterPaymentCode(body);
   return status === 401 || status === 403
     ? "PROVIDER_AUTHENTICATION_FAILED"
-    : status === 429
+    : status === 402
+      ? "PROVIDER_PAYMENT_REQUIRED"
+      : status === 429
       ? "PROVIDER_RATE_LIMITED"
       : status >= 500
         ? "PROVIDER_UPSTREAM_UNAVAILABLE"

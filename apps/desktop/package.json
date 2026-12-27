@@ -1,11 +1,25 @@
 {
-  "name": "free-online-ai-platform-desktop",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Cross-platform desktop shell for Free Online AI Platform",
+  "name": "rawaq-ai-desktop",
+  "version": "0.1.1",
+  "description": "RawaQ AI desktop app for Linux, macOS and Windows",
   "license": "Apache-2.0",
   "author": "Mr. Joe",
+  "homepage": "https://softwaredeveloperai.cloud",
   "main": "src/main.cjs",
+  "bin": {
+    "rawaq-ai-desktop": "bin/rawaq-ai-desktop.cjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --publish never",
@@ -13,13 +27,16 @@
     "dist:mac": "electron-builder --mac dmg zip --universal --publish never",
     "dist:linux": "electron-builder --linux AppImage deb rpm --x64 --publish never"
   },
-  "devDependencies": {
+  "dependencies": {
     "electron": "45.6.0",
+    "rawaq-ai": "^0.1.0"
+  },
+  "devDependencies": {
     "electron-builder": "26.18.0"
   },
   "build": {
     "appId": "com.onlinelife.freeonlineaiplatform",
-    "productName": "Free Online AI Platform",
+    "productName": "RawaQ AI",
     "asar": true,
     "directories": {
       "output": "release"
@@ -28,7 +45,8 @@
       "src/**/*",
       "package.json"
     ],
-    "artifactName": "Free-Online-AI-Platform-${version}-${os}-${arch}.${ext}",
+    "icon": "src/icon.png",
+    "artifactName": "RawaQ-AI-${version}-${os}-${arch}.${ext}",
     "mac": {
       "category": "public.app-category.developer-tools",
       "target": [
@@ -40,7 +58,7 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "Free-Online-AI-Platform-${version}-win-${arch}.${ext}"
+      "artifactName": "RawaQ-AI-${version}-win-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -56,9 +74,8 @@
         "deb",
         "rpm"
       ],
-      "artifactName": "Free-Online-AI-Platform-${version}-linux-${arch}.${ext}",
+      "artifactName": "RawaQ-AI-${version}-linux-${arch}.${ext}",
       "maintainer": "Mr. Joe"
     }
-  },
-  "homepage": "https://github.com/Mohamed-Joe/free-online-ai-platform"
+  }
 }

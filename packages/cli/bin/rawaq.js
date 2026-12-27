@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+import * as commands from "../lib/commands.js";
+import * as remote from "../lib/remote.js";
+import { chat } from "../lib/chat.js";
+import { banner } from "../lib/ui.js";
+import { CliError, VERSION } from "../lib/core.js";
+
+const argv = process.argv.slice(2);
+// No command in a terminal opens the interactive session; chat options and -p work without typing "chat".
+const CHAT_FLAGS = new Set(["-p", "--print", "--model", "--resume", "--no-tools"]);
+const [command = process.stdin.isTTY && process.stdout.isTTY ? "chat" : "help", ...args] = CHAT_FLAGS.has(argv[0]) ? ["chat", ...argv] : argv;
+
+const table = {
+  install: () => commands.install(args),
+  start: () => commands.start(args),
+  open: () => commands.openConsole(args),
+  passwd: () => commands.passwd(),
+  account: () => commands.account(),
+  stop: () => commands.stop(),
+  restart: () => commands.restart(),
+  status: () => commands.status(),
+  update: () => commands.update(args),
+  rollback: () => commands.rollback(args),
+  doctor: () => commands.doctor(),
+  logs: () => commands.logs(args),
+  config: () => commands.config(args),
+  backup: () => commands.backup(args),
+  restore: () => commands.restore(args),
+  migrate: () => commands.migrate(),
+  url: () => commands.urls("web"),
+  "api-url": () => commands.urls("api"),
+  version: () => process.stdout.write(`${VERSION}\n`),
+  "--version": () => process.stdout.write(`${VERSION}\n`),
+  uninstall: () => commands.uninstall(args),
+  login: () => remote.login(args),
+  logout: () => remote.logout(),
+  skills: () => remote.skills(args),
+  roles: () => remote.roles(args),
+  plugins: () => remote.plugins(args),
+  agents: () => remote.agents(args),
+  approvals: () => remote.approvals(args),
+  plan: () => remote.plan(args),
+  chat: () => chat(args),
+  about: () => process.stdout.write(banner({ version: VERSION })),
+  help: () => process.stdout.write((process.stdout.isTTY ? banner({ version: VERSION, lines: ["Run rawaq in a terminal to chat with the free models", "Setup: rawaq install   ·   all commands below"] }) : "") + commands.HELP),
+  "--help": () => process.stdout.write(commands.HELP),
+  __supervise: () => commands.runSupervisor(),
+  "__post-update": () => commands.postUpdate(args)
+};
+
+try {
+  if (!table[command]) throw new CliError(`Unknown command '${command}'. Run 'rawaq help'.`, 2);
+  await table[command]();
+} catch (error) {
+  process.stderr.write(`${error instanceof CliError ? error.message : `Unexpected error: ${error.message}`}\n`);
+  process.exitCode = error.exitCode || 1;
+}

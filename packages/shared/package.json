@@ -1,5 +1,5 @@
 {
-  "name": "@free-ai/shared",
+  "name": "@rawaq/shared",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
@@ -13,6 +13,6 @@
     "build": "tsc --module commonjs --moduleResolution node --rootDir src --outDir dist --target ES2022 --declaration --esModuleInterop --strict --skipLibCheck src/index.ts"
   },
   "dependencies": {
-    "@free-ai/contracts": "workspace:*"
+    "@rawaq/contracts": "workspace:*"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "name": "@free-ai/api",
+  "name": "@rawaq/api",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
@@ -10,7 +10,7 @@
     "start": "node dist/apps/api/src/main.js"
   },
   "dependencies": {
-    "@free-ai/contracts": "workspace:*",
-    "@free-ai/shared": "workspace:*"
+    "@rawaq/contracts": "workspace:*",
+    "@rawaq/shared": "workspace:*"
   }
 }

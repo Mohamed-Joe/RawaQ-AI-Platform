@@ -98,7 +98,7 @@ export class OrchestratorService {
     const catalog = await this.deps.resolveCatalog(actor.tenantId);
     const routed = await this.deps.route({
       selection: {}, operation: "CHAT", messages: planPrompt(catalog, goal), parameters: { temperature: 0.2 },
-      requestId: `orchestrate-${actor.requestId}`, maxFallbacks: 2, tier: "FREE"
+      requestId: `orchestrate-${actor.requestId}`, maxFallbacks: 2
     }, { tenantId: actor.tenantId, projectId });
     const output = routed.result.output;
     const text = typeof output === "string" ? output : JSON.stringify(output ?? "");

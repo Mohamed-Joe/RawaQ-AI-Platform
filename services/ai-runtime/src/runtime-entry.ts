@@ -8,27 +8,27 @@ const runtimeVersion = "0.1.0";
 
 async function main(): Promise<void> {
   if (process.getuid?.() === 0) throw new Error("RUNTIME_MUST_NOT_RUN_AS_ROOT");
-  const apiUrl = process.env.FREEAI_API_URL;
-  if (!apiUrl) throw new Error("FREEAI_API_URL_REQUIRED");
+  const apiUrl = process.env.RAWAQ_API_URL;
+  if (!apiUrl) throw new Error("RAWAQ_API_URL_REQUIRED");
   const transport = new FetchRuntimeTransport(apiUrl);
-  const identityPath = path.resolve(process.env.FREEAI_RUNTIME_IDENTITY_FILE ?? path.join(os.homedir(), ".config", "free-ai", "runtime-device.json"));
+  const identityPath = path.resolve(process.env.RAWAQ_RUNTIME_IDENTITY_FILE ?? path.join(os.homedir(), ".config", "rawaq", "runtime-device.json"));
   let identity: RuntimeIdentity;
 
-  if (process.env.FREEAI_PAIRING_CODE) {
-    identity = await transport.pair(process.env.FREEAI_PAIRING_CODE, {
-      name: os.hostname().slice(0, 120) || "Free Online AI Platform Runtime",
+  if (process.env.RAWAQ_PAIRING_CODE) {
+    identity = await transport.pair(process.env.RAWAQ_PAIRING_CODE, {
+      name: os.hostname().slice(0, 120) || "RawaQ AI Runtime",
       operatingSystem: process.platform,
       architecture: process.arch,
       runtimeVersion,
     });
     await saveRuntimeIdentity(identityPath, identity);
-    delete process.env.FREEAI_PAIRING_CODE;
-    console.log(`Free Online AI Platform Runtime paired as ${identity.deviceId}.`);
+    delete process.env.RAWAQ_PAIRING_CODE;
+    console.log(`RawaQ AI Runtime paired as ${identity.deviceId}.`);
   } else {
     identity = await loadIdentity(identityPath);
   }
 
-  const heartbeatMs = Number(process.env.FREEAI_RUNTIME_HEARTBEAT_MS ?? 5000);
+  const heartbeatMs = Number(process.env.RAWAQ_RUNTIME_HEARTBEAT_MS ?? 5000);
   if (!Number.isSafeInteger(heartbeatMs) || heartbeatMs < 1000 || heartbeatMs > 60_000) throw new Error("RUNTIME_HEARTBEAT_INTERVAL_INVALID");
   const runtime = new LocalRuntime(transport, identity, runtimeVersion, (entry) => {
     const fields = [entry.event, entry.jobId ? `job=${entry.jobId}` : "", entry.detail ?? ""].filter(Boolean);
@@ -40,7 +40,7 @@ async function main(): Promise<void> {
     architecture: process.arch,
     node: process.version,
   }));
-  const bindingsFile = process.env.FREEAI_WORKSPACE_BINDINGS_FILE;
+  const bindingsFile = process.env.RAWAQ_WORKSPACE_BINDINGS_FILE;
   if (bindingsFile) {
     const bindings = await loadWorkspaceBindings(path.resolve(bindingsFile));
     registerWorkspaceHandlers(runtime, bindings, (entry) => {

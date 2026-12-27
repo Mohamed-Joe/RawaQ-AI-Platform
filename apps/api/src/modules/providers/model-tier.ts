@@ -1,14 +1,34 @@
 /**
- * Strict separation of the two sections of the platform:
- *  - FREE: self-hosted, or FREE + VERIFIED_FREE.
- *  - PAID: pay-per-token with an explicit PAID classification (prices are required
- *          so that spend can be metered and capped).
- * FREE also holds FREE_LIMITED offers, which the gateway runs only under an enforced quota.
- * Everything else (trial, credits, subscription, unknown) is BLOCKED in both
- * sections, so it can never be routed by accident.
+ * The platform runs free models only:
+ *  - FREE: self-hosted, FREE + VERIFIED_FREE, or FREE_LIMITED under an enforced quota.
+ *  - BLOCKED: everything else (paid, trial, credits, subscription, unknown).
  */
-export type ModelTier = "FREE" | "PAID" | "BLOCKED";
-export type RequestedTier = "FREE" | "PAID";
+export type ModelTier = "FREE" | "BLOCKED";
+
+/** Why a model is not used: it is known to cost money, or nothing proves that it is free. */
+export function isPaidModel(model: { billingMode?: string | undefined; freeTierStatus?: string | undefined }): boolean {
+  return model.freeTierStatus === "PAID" || model.freeTierStatus === "TRIAL" ||
+    ["PAY_PER_TOKEN", "PAY_PER_REQUEST", "SUBSCRIPTION", "CREDITS", "FREE_TRIAL"].includes(model.billingMode ?? "");
+}
+
+/**
+ * Reads the price list a provider publishes with its model list. Only OpenRouter's documented
+ * `pricing` object is trusted: every price zero means free, any price above zero means paid.
+ * Anything else (other providers, variable prices such as -1) stays UNKNOWN and is not used.
+ */
+export function classifyListedPricing(baseUrl: string, pricing: unknown): "FREE" | "PAID" | "UNKNOWN" {
+  let host: string;
+  try { host = new URL(baseUrl).hostname; } catch { return "UNKNOWN"; }
+  if (host !== "openrouter.ai") return "UNKNOWN";
+  if (typeof pricing !== "object" || pricing === null || Array.isArray(pricing)) return "UNKNOWN";
+  const record = pricing as Record<string, unknown>;
+  if (record.prompt === undefined || record.completion === undefined) return "UNKNOWN";
+  const prices = Object.values(record)
+    .filter((value) => typeof value === "string" || typeof value === "number")
+    .map(Number);
+  if (prices.some((price) => price > 0)) return "PAID";
+  return prices.every((price) => price === 0) ? "FREE" : "UNKNOWN";
+}
 
 export const QUOTA_KEYS = ["requestsPerMinute", "requestsPerDay", "requestsPerMonth", "tokensPerDay", "tokensPerMonth"] as const;
 export type FreeQuotaPolicy = Partial<Record<(typeof QUOTA_KEYS)[number], number>>;
@@ -36,24 +56,5 @@ export function modelTier(model: { billingMode?: string | undefined; freeTierSta
   if (model.billingMode === "SELF_HOSTED") return "FREE";
   if (model.billingMode === "FREE" && model.freeTierStatus === "VERIFIED_FREE") return "FREE";
   if (isQuotaLimited(model)) return "FREE";
-  if (model.billingMode === "PAY_PER_TOKEN" && model.freeTierStatus === "PAID") return "PAID";
   return "BLOCKED";
-}
-
-/** Worst-case cost in USD of one call: one token per prompt character, full output allowance. */
-export function worstCaseCostUsd(input: {
-  promptCharacters: number;
-  maxOutputTokens: number;
-  inputPricePerMillion: number;
-  outputPricePerMillion: number;
-}): number {
-  return (input.promptCharacters * input.inputPricePerMillion + input.maxOutputTokens * input.outputPricePerMillion) / 1_000_000;
-}
-
-export function actualCostUsd(
-  usage: { inputTokens?: number | undefined; outputTokens?: number | undefined } | undefined,
-  prices: { inputPricePerMillion: number; outputPricePerMillion: number },
-): number | null {
-  if (!usage || usage.inputTokens === undefined || usage.outputTokens === undefined) return null;
-  return (usage.inputTokens * prices.inputPricePerMillion + usage.outputTokens * prices.outputPricePerMillion) / 1_000_000;
 }

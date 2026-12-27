@@ -1,5 +1,5 @@
-import type { AuditEvent } from "@free-ai/contracts";
-import { createId } from "@free-ai/shared";
+import type { AuditEvent } from "@rawaq/contracts";
+import { createId } from "@rawaq/shared";
 
 export function createAuditEvent(
   input: Omit<AuditEvent, "id" | "occurredAt">
