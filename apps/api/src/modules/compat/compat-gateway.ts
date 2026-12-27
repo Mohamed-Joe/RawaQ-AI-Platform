@@ -38,7 +38,8 @@ function toCompatError(error: unknown): CompatError {
   if (error instanceof CompatError) return error;
   const code = (error instanceof Error ? error.message : "").split(":", 1)[0] ?? "";
   const status = STATUS[code];
-  // Only known platform codes are echoed; anything else is reported generically.
+  // Only known platform codes are echoed; anything else is reported generically and logged without its details.
+  if (!status) console.error(JSON.stringify({ level: "error", event: "gateway.unmapped_error", name: error instanceof Error ? error.name : typeof error, message: error instanceof Error ? error.message.slice(0, 300) : "" }));
   return status ? new CompatError(status, code.toLowerCase(), code) : new CompatError(500, "api_error", "Internal gateway error");
 }
 

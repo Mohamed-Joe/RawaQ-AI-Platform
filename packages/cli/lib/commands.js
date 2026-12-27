@@ -502,3 +502,5 @@ HOW THE WEB CONSOLE WORKS
 `;
 
 export { runSupervisor };
+
+export async function isRunning() { return (await supervisorStatus()).running; }

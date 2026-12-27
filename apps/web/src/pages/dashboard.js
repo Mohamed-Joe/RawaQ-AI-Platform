@@ -20,7 +20,6 @@ export function renderDashboard() {
     <section class="panel pipeline-panel"><div class="panel-heading"><div><div class="eyebrow">${escapeHtml(t("pipeline"))}</div><h2>${escapeHtml(t("flowTitle"))}</h2></div></div><p class="panel-description">${escapeHtml(t("flowText"))}</p><div class="pipeline">${["intake", "planning", "execution", "delivery"].map((key, i) => `<div class="pipeline-step"><span class="pipeline-icon">${[icon("sparkles"), icon("workflow"), icon("play"), icon("shield-check")][i]}</span><span>${escapeHtml(t(key))}</span></div>${i < 3 ? '<span class="pipeline-line"></span>' : ""}`).join("")}</div></section>`;
   mountLivePanel(content);
   content.insertAdjacentHTML("beforeend", renderSystems());
-  content.insertAdjacentHTML("beforeend", renderScope());
   bindRouteButtons();
   void refreshDashboardMetrics();
   void checkApiHealth();
@@ -63,6 +62,14 @@ export async function refreshDashboardMetrics() {
       caption.textContent = t("metricUnavailable");
     }
   });
+  const counts = Object.fromEntries(results.map((r, i) => [metrics[i][0], r.status === "fulfilled" && Array.isArray(r.value.items) ? r.value.items.length : null]));
+  const setStep = (route, key, none, some) => { const el = document.querySelector(`.setup-item[data-route="${route}"] small`); if (el && counts[key] !== null && counts[key] !== undefined) el.textContent = counts[key] ? some(counts[key]) : none; };
+  setStep("providers", "provider", "Not connected yet", (n) => `${n} connected`);
+  setStep("projects", "project", "No project yet", (n) => `${n} created`);
+  setStep("agents", "agent", "No agent yet", (n) => `${n} created`);
+  const rows = document.querySelectorAll(".status-panel .service-row .service-state");
+  if (rows[2] && counts.provider !== null && counts.provider !== undefined) { rows[2].textContent = counts.provider ? "Connected" : "None connected"; rows[2].classList.toggle("online", counts.provider > 0); }
+  if (apiConnected) document.querySelector(".status-panel .status-note")?.remove();
 }
 
 export { renderDashboard as render };
@@ -102,18 +109,3 @@ function renderSystems() {
   return `<section class="systems"><div class="systems-heading"><div class="eyebrow">Platform systems</div><h2>What each part does</h2></div>${groups}</section>`;
 }
 
-// What exists today and what has not been started, so nobody has to guess.
-function renderScope() {
-  const rows = [
-    ["ok", "Web console", "Working. This site, with a page for every sidebar entry."],
-    ["ok", "Gateway API and database", "Working. Providers, keys, models, projects, agents, skills, roles and plugins are saved here."],
-    ["ok", "Connecting providers with API keys", "Working. Paste a key, it is checked, and the provider's free models are listed. Models stay off until you turn them on."],
-    ["ok", "Free-only rule", "Working. Paid models are hidden and never used."],
-    ["warn", "Running instructions through models and agents", "Not tested end to end. The pieces exist, but no model has been asked to do work yet."],
-    ["warn", "Usage per model", "Starts counting only once requests run through the gateway. Nothing is counted yet."],
-    ["warn", "Terminal (rawaq command)", "Exists: install, start, stop, update, backup, doctor and a chat session. Not published to npm yet. Installing skills or plugins from it is not built."],
-    ["warn", "Desktop app", "A Windows, macOS and Linux shell exists in the code, but no installer has been built or tested. It cannot finish first-run setup yet because the database step is missing."],
-  ];
-  const label = { ok: "Ready", warn: "Partly", off: "Not started" };
-  return `<section class="panel scope-panel"><div class="panel-heading"><div><div class="eyebrow">Scope</div><h2>What is built and what is not</h2></div></div><ul class="scope-list">${rows.map(([k, title, text]) => `<li><span class="scope-tag ${k}">${label[k]}</span><div><strong>${title}</strong><p>${text}</p></div></li>`).join("")}</ul></section>`;
-}

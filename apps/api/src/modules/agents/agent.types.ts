@@ -15,6 +15,9 @@ export interface AgentRecord {
   currentVersion: string;
   createdAt: Date;
   updatedAt: Date;
+  capabilities?: string[];
+  roles?: string[];
+  systemInstructions?: string;
 }
 
 export interface AgentVersionRecord {

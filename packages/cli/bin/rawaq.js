@@ -14,6 +14,7 @@ const table = {
   install: () => commands.install(args),
   start: () => commands.start(args),
   open: () => commands.openConsole(args),
+  desktop: () => commands.openConsole(args),
   passwd: () => commands.passwd(),
   account: () => commands.account(),
   stop: () => commands.stop(),

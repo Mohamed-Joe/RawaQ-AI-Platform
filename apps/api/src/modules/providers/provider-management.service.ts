@@ -497,7 +497,27 @@ export class ProviderManagementService {
         const limits = await readQuotaUsage(tx, { tenantId: actor.tenantId, providerId: model.provider.id, modelRowId: model.id, policy });
         quotas.push({ provider: model.provider.displayName, model: model.modelId, limits });
       }
-      return { excludedPaid, unverified, quotas };
+      const projectIds = (await tx.projectWorkspace.findMany({ where: { tenantId: actor.tenantId }, select: { id: true } })).map((project) => project.id);
+      const byId = new Map(models.map((model) => [model.id, model]));
+      const totals = new Map<string, { provider: string; model: string; requests: number; inputTokens: number; outputTokens: number; lastUsedAt: Date | null }>();
+      // Usage rows are isolated per project, so each project is read inside its own scope and the results are added up.
+      for (const projectId of projectIds) {
+        const rows = await withTenantTransaction({ ...actor, projectId }, (inner) => inner.providerUsage.groupBy({
+          by: ["providerModelId"],
+          where: { tenantId: actor.tenantId, projectId, status: "SUCCEEDED" },
+          _count: { _all: true }, _sum: { inputTokens: true, outputTokens: true }, _max: { createdAt: true },
+        }));
+        for (const row of rows) {
+          const model = row.providerModelId ? byId.get(row.providerModelId) : undefined;
+          if (!model) continue;
+          const entry = totals.get(model.id) ?? { provider: model.provider.displayName, model: model.modelId, requests: 0, inputTokens: 0, outputTokens: 0, lastUsedAt: null };
+          entry.requests += row._count._all; entry.inputTokens += row._sum.inputTokens ?? 0; entry.outputTokens += row._sum.outputTokens ?? 0;
+          if (row._max.createdAt && (!entry.lastUsedAt || row._max.createdAt > entry.lastUsedAt)) entry.lastUsedAt = row._max.createdAt;
+          totals.set(model.id, entry);
+        }
+      }
+      const used = [...totals.values()].sort((x, y) => y.requests - x.requests);
+      return { excludedPaid, unverified, quotas, used };
     });
   }
 

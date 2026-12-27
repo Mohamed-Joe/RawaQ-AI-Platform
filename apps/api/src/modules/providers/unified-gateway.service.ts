@@ -101,7 +101,7 @@ export class UnifiedGatewayService {
     const quotaPolicy = isQuotaLimited(model) ? parseQuotaPolicy(model.rateLimits) : null;
     if (isQuotaLimited(model) && !quotaPolicy) throw new Error("MODEL_QUOTA_POLICY_REQUIRED");
 
-    const credential = await this.credentials.resolve(provider.secretReference, scope);
+    const credential = provider.secretReference ? await this.credentials.resolve(provider.secretReference, scope) : "";
 
     // Before a chat model is chosen, prove it answers and is free for this key (cached, so the probe costs one call per window).
     if (input.operation === "CHAT") await this.probeModel({ provider, model, adapter, credential, quotaPolicy, modelKey: input.modelKey }, scope);

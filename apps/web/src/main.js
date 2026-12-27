@@ -1,7 +1,7 @@
 import { startQuotaWatch, checkQuotas } from "./quota-watch.js";
 // Router: each sidebar entry is its own page module under /src/pages, opened at its own address (/providers, /models, ...).
 import { setupChrome, setupHeaderSearch, setupHelp, setupAccountMenu, addBackButton } from "./chrome.js";
-import { S, hooks, pages, pageMeta, t, navigate, applyPreferences, checkApiHealth, restoreSession, renderLoginScreen, showForcedPasswordChange, updateAccountButton, showToast } from "./core.js";
+import { apiRequest, S, hooks, pages, pageMeta, t, navigate, applyPreferences, checkApiHealth, restoreSession, renderLoginScreen, showForcedPasswordChange, updateAccountButton, showToast } from "./core.js";
 
 function currentPage() {
   const slug = location.pathname.replace(/^\/+|\/+$/g, "");
@@ -37,7 +37,7 @@ async function render() {
     if (active) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   });
   document.querySelector("#breadcrumb-current").textContent = title;
-  document.title = `${title} — RawaQ AI`;
+  document.title = `${title} — RawaQ AI Platform`;
   updateAccountButton();
   try {
     const module = await import(`./pages/${page}.js`);
@@ -86,4 +86,22 @@ setupAccountMenu();
 startQuotaWatch();
 applyPreferences();
 void checkApiHealth();
+const refreshProjectCount = async () => { const el = document.querySelector('a[data-page="projects"] .nav-count'); if (!el || !S.authState) return; try { el.textContent = String((await apiRequest("/api/v1/projects")).items.length); } catch { /* keep the last number */ } };
+setInterval(() => { void checkApiHealth(); void refreshProjectCount(); }, 15000);
+setTimeout(() => { void refreshProjectCount(); }, 3000);
+{ const copy = document.querySelector(".foot-copy"); if (copy) copy.textContent = `© ${new Date().getFullYear()} RawaQ AI Platform. All rights reserved.`; }
 void restoreSession();
+
+// Page titles: white text with the last word in the accent colour, the same as the overview heading.
+{
+  const mark = () => document.querySelectorAll(".page-heading h1").forEach((h) => {
+    if (h.children.length || h.dataset.hl) return;
+    const words = h.textContent.trim().split(/\s+/);
+    if (words.length < 2) return;
+    const last = words.pop();
+    h.textContent = `${words.join(" ")} `;
+    const span = document.createElement("span"); span.className = "hl"; span.textContent = last; h.append(span); h.dataset.hl = "1";
+  });
+  const host = document.querySelector("#page-content");
+  if (host) { new MutationObserver(mark).observe(host, { childList: true, subtree: true }); mark(); }
+}

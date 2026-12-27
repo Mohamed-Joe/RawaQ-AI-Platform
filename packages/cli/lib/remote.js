@@ -63,6 +63,28 @@ export async function login(args) {
   if (body.mustChangePassword) out("Your password must be changed in the web console before most commands work.");
 }
 
+
+// Local sign-in for this computer: the platform trusts its own owner account here, so no password is needed.
+export async function localSignIn() {
+  const config = await requireConfig();
+  const base = apiUrl(config);
+  let owner = null;
+  try { owner = JSON.parse(await readFile(paths().localOwner, "utf8")); } catch { /* not created here */ }
+  if (!owner?.tenantId || !config.LOCAL_ADMIN_TOKEN) return false;
+  const mint = await fetch(`${base}/api/v1/local/ticket`, { method: "POST", headers: { "content-type": "application/json", "x-local-admin-token": String(config.LOCAL_ADMIN_TOKEN).replace(/^"|"$/g, "") }, body: JSON.stringify({ tenantId: owner.tenantId }), signal: AbortSignal.timeout(20000) });
+  if (!mint.ok) return false;
+  const { ticket } = await mint.json();
+  const response = await fetch(`${base}/api/v1/auth/ticket`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticket }), signal: AbortSignal.timeout(20000) });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) return false;
+  const cookie = (response.headers.getSetCookie?.() ?? []).map((c) => c.split(";", 1)[0]).find((c) => c.startsWith("rawaq_session="));
+  if (!cookie || !body.csrfToken) return false;
+  await ensureDirs();
+  await writeFile(sessionFile(), JSON.stringify({ base, session: cookie, csrf: body.csrfToken, expiresAt: body.expiresAt, user: body.user?.username ?? owner.username }), { mode: 0o600 });
+  if (process.platform !== "win32") await chmod(sessionFile(), 0o600);
+  return true;
+}
+
 export async function logout() {
   const session = await loadSession();
   if (session) {

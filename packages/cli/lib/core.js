@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 
 export const PACKAGE_NAME = "rawaq-ai";
-export const APP_NAME = "RawaQ AI";
+export const APP_NAME = "RawaQ AI Platform";
 export const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const CLI_ENTRY = join(PKG_ROOT, "bin", "rawaq.js");
 export const APP_DIR = join(PKG_ROOT, "app");
@@ -80,7 +80,7 @@ export async function readConfig() {
 
 export async function writeConfig(values) {
   const p = await ensureDirs();
-  const body = "# RawaQ AI configuration. Contains secrets: keep private.\n" +
+  const body = "# RawaQ AI Platform configuration. Contains secrets: keep private.\n" +
     Object.entries(values).map(([key, value]) => `${key}=${value}`).join("\n") + "\n";
   const temporary = `${p.config}.${process.pid}.tmp`;
   await writeFile(temporary, body, { mode: 0o600 });

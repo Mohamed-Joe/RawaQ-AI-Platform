@@ -24,7 +24,7 @@ export async function renderAgents() {
     try { agents = (await apiRequest("/api/v1/agents")).items; } catch { agents = []; }
   };
   const chips = (actions) => { const risk = new Map(data.actions.map((a) => [a.key, a.risk])); return actions.map((k) => `<code title="${escapeHtml(risk.get(k) || "")}">${escapeHtml(k)}${["EXTERNAL", "IRREVERSIBLE"].includes(risk.get(k)) ? " ⚑" : ""}</code>`).join(" "); };
-  const head = (title, text, button) => `<div class="ag-head"><div><h2>${title}</h2><p>${text}</p></div>${button ? `<button class="primary-button" data-create="${button}">＋ Create</button>` : ""}</div>`;
+  const head = (title, text, button, limits = "") => `<div class="ag-head"><div><h2>${title}</h2><p>${text}</p>${limits ? `<p class="ag-limits">${limits}</p>` : ""}</div>${button ? `<button class="primary-button" data-create="${button}">＋ Create</button>` : ""}</div>`;
   const forms = {
     agents: () => `<form class="panel ag-form hidden" id="ag-form-agents"><h3>New agent</h3>
       ${field("Name", `<input name="name" required minlength="2" maxlength="160"/>`)}
@@ -53,13 +53,13 @@ export async function renderAgents() {
       <div class="ag-actions"><button class="primary-button" type="submit">Install plugin</button><button class="text-button" type="button" data-cancel>Cancel</button></div></form>`,
   };
   const views = {
-    agents: () => head("Agents", "An agent is a saved set of instructions, capabilities and roles.", "agents") + forms.agents() +
-      (agents.length ? `<div class="ag-grid">${agents.map((a) => card(a.name, `${a.key} · ${a.status} · v${a.currentVersion}`, escapeHtml((a.capabilities ?? []).join(", ")))).join("")}</div>` : empty("No agents yet. Create the first one.")),
-    skills: () => head("Skills", "A skill is a reusable ability made of allowed actions.", "skills") + forms.skills() +
+    agents: () => head("Agents", "An agent is a saved set of instructions, capabilities and roles. Create it, turn it on, then try it on a project.", "agents", "<strong>It does:</strong> answers a request using its instructions through a free model. Actions outside its roles are refused; external or irreversible ones wait for your approval.<br><strong>It does not:</strong> run by itself, change files, or use a paid model. A new agent starts as DRAFT and does nothing until you press Enable.") + forms.agents() +
+      (agents.length ? `<div class="ag-grid">${agents.map((a) => card(a.name, `${a.key} · ${a.status} · v${a.currentVersion}`, `${escapeHtml(a.description || "")}<br><small>Capabilities: ${escapeHtml((a.capabilities ?? []).join(", ") || "none")}<br>Roles: ${escapeHtml((a.roles ?? []).join(", ") || "none")}</small>`, `<div class="ag-actions">${a.status === "ACTIVE" ? `<button class="text-button" data-agent-disable="${escapeHtml(a.id)}">Disable</button><button class="text-button" data-agent-try="${escapeHtml(a.key)}">Try</button>` : a.status === "ARCHIVED" ? "" : `<button class="text-button" data-agent-enable="${escapeHtml(a.id)}" data-version="${escapeHtml(a.currentVersion)}">Enable</button>`}</div><div class="ag-try hidden" data-try-box="${escapeHtml(a.key)}"></div>`)).join("")}</div>` : empty("No agents yet. Create the first one.")),
+    skills: () => head("Skills", "A skill is a reusable ability made of allowed actions.", "skills", "<strong>It does:</strong> lists the exact actions a role may use. <strong>It does not:</strong> run anything on its own, and it cannot add an action the platform does not define.") + forms.skills() +
       `<div class="ag-grid">${data.skills.map((s) => card(s.name, `${s.key} · ${s.category} · ${s.source}`, chips(s.actions))).join("")}</div>`,
-    roles: () => head("Roles", "A role bundles skills and sets what an agent is allowed to do.", "roles") + forms.roles() +
+    roles: () => head("Roles", "A role bundles skills and sets what an agent is allowed to do.", "roles", "<strong>It does:</strong> decides which actions an agent holding it may take. <strong>It does not:</strong> give permissions to people; user permissions are on the Roles and permissions page.") + forms.roles() +
       `<div class="ag-grid">${data.roles.map((r) => card(r.name, `${r.key} · ${r.source}${r.plugin ? ` · ${r.plugin}` : ""}`, escapeHtml(r.purpose), `<p>${chips(r.actions)}</p>`)).join("")}</div>`,
-    plugins: () => head("Plugins", "A plugin adds skills and roles together. It starts turned off.", "plugins") + forms.plugins() +
+    plugins: () => head("Plugins", "A plugin adds skills and roles together. It starts turned off.", "plugins", "<strong>It does:</strong> adds skills and roles from a JSON manifest. <strong>It does not:</strong> run code. A plugin is a description, not a program.") + forms.plugins() +
       (data.plugins.length ? `<div class="ag-grid">${data.plugins.map((p) => card(p.name || p.key, `${p.key} · ${p.status}${p.valid ? ` · v${p.version}` : " · invalid manifest"}`, escapeHtml(p.description || ""),
         `<p>Needs approval each time: ${(p.approvalRequiredActions || []).map((k) => `<code>${escapeHtml(k)}</code>`).join(" ") || "nothing"}</p><div class="ag-actions"><button class="text-button" data-plugin-toggle="${escapeHtml(p.key)}" data-state="${escapeHtml(p.status)}">${p.status === "ENABLED" ? "Disable" : "Enable"}</button><button class="text-button" data-plugin-remove="${escapeHtml(p.key)}">Remove</button></div>`)).join("")}</div>` : empty("No plugins installed.")),
     integrations: () => head("Integrations", "Connect outside services and tools. These have their own pages.") +
@@ -90,6 +90,45 @@ export async function renderAgents() {
   };
   panel.addEventListener("click", async (event) => {
     const target = event.target instanceof Element ? event.target : null;
+    const enableId = target?.getAttribute("data-agent-enable"); const disableId = target?.getAttribute("data-agent-disable"); const tryKey = target?.getAttribute("data-agent-try");
+    if (enableId || disableId) {
+      try {
+        if (enableId) await apiRequest(`/api/v1/agents/${encodeURIComponent(enableId)}/activate`, { method: "POST", body: { version: target.getAttribute("data-version") } });
+        else await apiRequest(`/api/v1/agents/${encodeURIComponent(disableId)}/disable`, { method: "POST", body: {} });
+        showToast(enableId ? "Agent enabled" : "Agent disabled"); await show(current, true);
+      } catch (error) {
+        if (enableId && String(error.message).includes("EVALUATION_REQUIRED")) {
+          const box = target.closest(".ag-card").querySelector("[data-try-box]"); box.classList.remove("hidden");
+          box.innerHTML = `<form class="ag-try-form" data-eval="${escapeHtml(enableId)}" data-version="${escapeHtml(target.getAttribute("data-version"))}"><p><small>An agent needs one passing test before it can be enabled. Try it first, then record the result: a score from 0 to 100, at least 80 to pass.</small></p><input name="score" type="number" min="0" max="100" required placeholder="Score (0-100)" /><input name="notes" maxlength="500" placeholder="What did you check?" /><button class="primary-button" type="submit">Record result and enable</button></form>`;
+          box.querySelector("form").addEventListener("submit", async (e) => {
+            e.preventDefault(); const v = new FormData(e.currentTarget); const score = Number(v.get("score"));
+            try {
+              await apiRequest(`/api/v1/agents/${encodeURIComponent(enableId)}/evaluations`, { method: "POST", body: { version: target.getAttribute("data-version"), testCaseId: "manual-check", score, passed: score >= 80, durationMs: 0, ...(v.get("notes") ? { notes: String(v.get("notes")) } : {}) } });
+              await apiRequest(`/api/v1/agents/${encodeURIComponent(enableId)}/activate`, { method: "POST", body: { version: target.getAttribute("data-version") } });
+              showToast("Agent enabled"); await show(current, true);
+            } catch (err) { showToast(String(err.message).includes("EVALUATION_REQUIRED") ? "Score must be 80 or more to enable" : err.message); }
+          });
+        } else showToast(error.message);
+      }
+      return;
+    }
+    if (tryKey) {
+      const box = panel.querySelector(`[data-try-box="${CSS.escape(tryKey)}"]`);
+      if (!box.innerHTML) {
+        let projects = []; try { projects = (await apiRequest("/api/v1/projects")).items; } catch { /* shown below */ }
+        box.innerHTML = projects.length ? `<form class="ag-try-form"><select name="project">${options(projects, (x) => x.name, (x) => x.id)}</select><textarea name="prompt" rows="3" required placeholder="Ask this agent something"></textarea><button class="primary-button" type="submit">Run</button><pre class="ag-try-out"></pre></form>` : `<p class="pd-empty">Create a project first. An agent runs inside a project.</p>`;
+        box.querySelector("form")?.addEventListener("submit", async (e) => {
+          e.preventDefault(); const f = e.currentTarget; const v = new FormData(f); const out = f.querySelector(".ag-try-out"); const btn = f.querySelector("button"); btn.disabled = true; out.textContent = "Running…";
+          const agent = agents.find((a) => a.key === tryKey);
+          try {
+            const r = await apiRequest(`/api/v1/projects/${encodeURIComponent(String(v.get("project")))}/ai/execute`, { method: "POST", body: { selection: {}, operation: "CHAT", messages: [{ role: "system", content: agent?.systemInstructions || "" }, { role: "user", content: String(v.get("prompt")) }], parameters: {}, requestId: `agent-${crypto.randomUUID()}`, maxFallbacks: 2 } });
+            out.textContent = `${typeof r.output === "string" ? r.output : JSON.stringify(r.output, null, 2)}\n\nAnswered by ${r.modelKey}`;
+          } catch (err) { out.textContent = err.message; }
+          finally { btn.disabled = false; }
+        });
+      }
+      box.classList.toggle("hidden"); return;
+    }
     const toggle = target?.getAttribute("data-plugin-toggle"); const remove = target?.getAttribute("data-plugin-remove");
     try {
       if (toggle) {

@@ -58,9 +58,7 @@ export function setupHeaderSearch() {
 
 export function setupAccountMenu() {
   const pop = document.querySelector("#account-pop");
-  const caret = document.querySelector("#account-caret");
-  if (!pop || !caret) return;
-  caret.innerHTML = icon("chevron-down", 16);
+  if (!pop) return;
   const close = () => pop.classList.add("hidden");
   pop.addEventListener("click", (e) => { if (e.target.closest("[data-menu-link]")) close(); });
   document.querySelector("#logout-item").addEventListener("click", () => { close(); signOut(); });

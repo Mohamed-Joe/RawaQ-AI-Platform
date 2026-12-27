@@ -89,8 +89,15 @@ export class PrismaAgentRepository implements AgentRepository, AgentEvaluationRe
   }
 
   async list(tenantId: string): Promise<AgentRecord[]> {
-    const rows = await withTenantTransaction({ tenantId }, (tx) => tx.agent.findMany({ where: { tenantId }, orderBy: [{ updatedAt: "desc" }, { key: "asc" }] }));
-    return rows.map(mapAgent);
+    const { rows, versions } = await withTenantTransaction({ tenantId }, async (tx) => {
+      const rows = await tx.agent.findMany({ where: { tenantId }, orderBy: [{ updatedAt: "desc" }, { key: "asc" }] });
+      const versions = rows.length ? await tx.agentVersion.findMany({ where: { tenantId, agentId: { in: rows.map((r) => r.id) } }, select: { agentId: true, version: true, definition: true } }) : [];
+      return { rows, versions };
+    });
+    return rows.map((row) => {
+      const def = versions.find((v) => v.agentId === row.id && v.version === row.currentVersion)?.definition as Partial<AgentDefinition> | undefined;
+      return { ...mapAgent(row), ...(def ? { capabilities: def.capabilities ?? [], roles: def.roles ?? [], systemInstructions: def.systemInstructions ?? "" } : {}) };
+    });
   }
 
   async listCandidates(tenantId: string) {

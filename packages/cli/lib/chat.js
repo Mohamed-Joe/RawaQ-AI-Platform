@@ -42,9 +42,15 @@ function parseChatArgs(args) {
 // One-time setup: sign in, choose a project and create a project key for the terminal (shown once, stored privately).
 async function setup(base) {
   if (!process.stdin.isTTY) throw new CliError("Not set up yet. Run 'rawaq' once in an interactive terminal.", 2);
-  if (!(await remote.loadSession())) { out(c.dim("First run: sign in once to create a key for this terminal.")); await remote.login([]); }
+  if (!(await remote.loadSession())) {
+    if (await remote.localSignIn()) out(c.dim("Signed in automatically as this computer's owner. Creating a key for this terminal..."));
+    else { out(`\n${c.bold("First run")}: sign in once with your owner username and password so this terminal can get its own key.\n`); await remote.login([]); }
+  }
   const projects = (await remote.sessionApi("GET", "/api/v1/projects?limit=100")).items ?? [];
-  if (projects.length === 0) throw new CliError("This workspace has no project yet. Create one in the web console ('rawaq open'), then run rawaq again.", 2);
+  if (projects.length === 0) {
+    out(c.dim("No project yet. Creating one called 'Terminal' for your chats (you can rename it in the web console)."));
+    projects.push(await remote.sessionApi("POST", "/api/v1/projects", { name: "Terminal", key: "TERMINAL", description: "Created by the rawaq terminal for chat." }));
+  }
   let project = projects[0];
   if (projects.length > 1) {
     projects.forEach((p, i) => out(`  ${i + 1}. ${p.name ?? p.id}`));
@@ -82,7 +88,7 @@ async function streamChat({ state, model, messages, tools, signal, onText }) {
     const body = await res.json().catch(() => ({}));
     const detail = body.error?.message ?? body.message ?? "";
     if (res.status === 401) throw new CliError("The terminal key was rejected. Run /key to create a new one.", 2);
-    throw new CliError(`Gateway error ${res.status}${detail ? `: ${detail}` : ""}`, 2);
+    throw new CliError(/NO_COMPATIBLE_MODEL/.test(detail ?? "") ? "No free model is ready. In the web console open Providers, press Test connection, then enable a model in Models. A connection test stays valid for 5 minutes." : `Gateway error ${res.status}${detail ? `: ${detail}` : ""}`, 2);
   }
   const reader = res.body.getReader(); const decoder = new TextDecoder();
   let buffer = ""; let content = ""; let finish = null; let used = null; const calls = [];
@@ -125,7 +131,7 @@ function trim(messages) {
   }
 }
 
-const systemPrompt = (cwd, tools) => `You are the RawaQ AI assistant running inside the user's terminal. Working directory: ${cwd}.${tools ? " You may use list_dir, read_file, write_file and run_command inside that directory; writes and commands need the user's approval each time. Never read or print secrets, keys or .env files. Prefer small, reversible changes and explain what you changed." : " No tools are available in this session."} Be concise and accurate. If you are unsure, say so.`;
+const systemPrompt = (cwd, tools) => `You are the RawaQ AI Platform assistant running inside the user's terminal. Working directory: ${cwd}.${tools ? " You may use list_dir, read_file, write_file and run_command inside that directory; writes and commands need the user's approval each time. Never read or print secrets, keys or .env files. Prefer small, reversible changes and explain what you changed." : " No tools are available in this session."} Be concise and accurate. If you are unsure, say so.`;
 
 async function runTurn(ctx, text) {
   const mark = ctx.messages.length;
@@ -197,6 +203,7 @@ const PASSTHROUGH = {
 
 export async function chat(args) {
   const opts = parseChatArgs(args);
+  if (!(await commands.isRunning?.())) { out(c.dim("Starting the platform...")); await commands.start([]); }
   const state = await credentials();
   const model = opts.model ?? state.model ?? "auto";
   const cwd = process.cwd();
@@ -212,8 +219,44 @@ export async function chat(args) {
 
   if (!process.stdin.isTTY) throw new CliError("The interactive session needs a terminal. Use: rawaq -p \"question\"", 2);
   const history = (await readFile(historyFile(), "utf8").catch(() => "")).split("\n").filter(Boolean).reverse().slice(0, 500);
-  const slash = ["/help", "/model", "/tools", "/clear", "/sessions", "/resume", "/status", "/start", "/stop", "/login", "/key", "/skills", "/roles", "/plugins", "/agents", "/approvals", "/exit"];
+  const COMMANDS = [
+    ["/help", "Show all commands"], ["/models", "List the free models you can use"], ["/model", "Show or set the model, e.g. /model auto"],
+    ["/tools", "Turn file and command tools on or off"], ["/clear", "Start a new conversation"], ["/sessions", "Saved conversations"],
+    ["/resume", "Continue a saved conversation"], ["/status", "Platform and service status"], ["/start", "Start the platform"], ["/stop", "Stop the platform"],
+    ["/skills", "Skills"], ["/roles", "Roles"], ["/plugins", "Plugins"], ["/agents", "Agents"], ["/approvals", "Actions waiting for approval"],
+    ["/login", "Sign in again"], ["/key", "Create a new key for this terminal"], ["/exit", "Leave"]
+  ];
+  const slash = COMMANDS.map(([n]) => n);
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true, history, historySize: 500, completer: (line) => [line.startsWith("/") ? slash.filter((s) => s.startsWith(line)) : [], line] });
+  const MENU_ROWS = Math.min(COMMANDS.length, 8) + 1;
+  const width = () => Math.max(Math.min((process.stdout.columns ?? 80) - 2, 100), 20);
+  const rule = () => c.dim("─".repeat(width()));
+  let sel = 0; let lastTyped = "";
+  const hitsFor = (typed) => (typed.startsWith("/") && !typed.includes(" ") ? COMMANDS.filter(([n]) => n.startsWith(typed)) : []);
+  const drawMenu = () => {
+    const typed = rl.line ?? "";
+    if (typed !== lastTyped) { sel = 0; lastTyped = typed; }
+    const hits = hitsFor(typed);
+    sel = Math.min(sel, Math.max(hits.length - 1, 0));
+    const first = Math.max(0, Math.min(sel - (MENU_ROWS - 2), hits.length - (MENU_ROWS - 1)));
+    const body = hits.slice(first, first + MENU_ROWS - 1).map(([n, d], i) => (first + i === sel ? `${c.accent("›")} ${c.bold(c.accent(n.padEnd(11)))} ${d}` : `  ${n.padEnd(11)} ${c.dim(d)}`)).join("\n");
+    process.stdout.write(`\x1b7\x1b[2B\r\x1b[J${body}\x1b8`);
+  };
+  const member = (name) => { for (let p = rl; p; p = Object.getPrototypeOf(p)) { if (name in Object(p) && Object.prototype.hasOwnProperty.call(p, name)) return name; const sym = Object.getOwnPropertySymbols(p).find((k) => k.description === name); if (sym) return sym; } return null; };
+  const TTY = member("_ttyWrite"); const REFRESH = member("_refreshLine");
+  const baseWrite = TTY ? rl[TTY].bind(rl) : null;
+  if (baseWrite) rl[TTY] = (chunk, key) => {
+    const hits = hitsFor(rl.line ?? "");
+    if (hits.length && key) {
+      if (key.name === "up" || key.name === "down") { sel = (sel + (key.name === "down" ? 1 : hits.length - 1)) % hits.length; drawMenu(); return; }
+      if (key.name === "tab" || (key.name === "return" && rl.line !== hits[sel][0])) {
+        rl.line = hits[sel][0]; rl.cursor = rl.line.length; lastTyped = rl.line;
+        if (key.name === "tab") { rl[REFRESH](); drawMenu(); return; }
+      }
+    }
+    baseWrite(chunk, key);
+  };
+  process.stdin.on("keypress", () => setImmediate(drawMenu));
   const closed = new Promise((done) => rl.once("close", done));
   let allowWrites = false; let armed = false;
 
@@ -236,7 +279,8 @@ export async function chat(args) {
     Object.assign(ctx, { id: saved.id, model: saved.model ?? model }); ctx.messages.push(...saved.messages);
   }
 
-  out(banner({ version: VERSION, lines: [`${c.green("FREE")} models only · model ${c.bold(ctx.model)} · project ${state.projectName}`, c.dim(`${cwd} · tools ${ctx.tools.length ? "on" : "off"} · /help`)] }));
+  out(banner({ version: VERSION, lines: [`${c.green("FREE")} models · ${c.bold(ctx.model)} · ${state.projectName}`, c.dim(`${cwd}`), c.dim("© 2027 RawaQ AI Platform · by Mr. Joe · Apache-2.0")] }));
+  out(c.dim("Type / to see the commands. Replies appear under your message; files and commands need your OK first."));
 
   const bye = async () => {
     await saveSession(ctx).catch(() => {});
@@ -253,7 +297,12 @@ export async function chat(args) {
 
   for (;;) {
     let line;
-    try { line = await Promise.race([rl.question(`${c.accent("›")} `), closed.then(() => null)]); } catch { break; }
+    try {
+      // The input sits between two rules; room is reserved below for the command list.
+      process.stdout.write(`${rule()}\n\n${rule()}${"\n".repeat(MENU_ROWS)}\x1b[${MENU_ROWS + 1}A`);
+      line = await Promise.race([rl.question(`${c.accent("›")} `), closed.then(() => null)]);
+    } catch { break; }
+    process.stdout.write("\x1b[1B\r\x1b[J");
     if (line === null) break;
     armed = false;
     while (line.endsWith("\\")) { const more = await Promise.race([rl.question(c.dim("… ")), closed.then(() => null)]); if (more === null) break; line = `${line.slice(0, -1)}\n${more}`; }
@@ -269,8 +318,8 @@ export async function chat(args) {
           if (rest[0] === "off") ctx.tools = []; else if (rest[0] === "on") ctx.tools = TOOL_DEFINITIONS; else if (rest[0]) throw new CliError("Usage: /tools [on|off]", 2);
           ctx.messages[0] = { role: "system", content: systemPrompt(cwd, ctx.tools.length > 0) };
           out(`Tools ${ctx.tools.length ? "on" : "off"}.`);
-        } else if (name === "model") {
-          if (rest[0] === "list") {
+        } else if (name === "model" || name === "models") {
+          if (name === "models" || rest[0] === "list") {
             const res = await fetch(`${state.base}/v1/models`, { headers: { authorization: `Bearer ${state.key}` }, signal: AbortSignal.timeout(20000) });
             const body = await res.json().catch(() => ({}));
             if (!res.ok) throw new CliError(`Cannot list models (${res.status}).`, 2);
