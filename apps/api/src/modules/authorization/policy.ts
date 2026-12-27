@@ -1,7 +1,7 @@
 import type {
   AuthorizationContext,
   AuthorizationDecision
-} from "@free-ai/contracts";
+} from "@rawaq/contracts";
 
 export function authorize(
   context: AuthorizationContext,

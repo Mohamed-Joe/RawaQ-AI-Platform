@@ -14,7 +14,7 @@ export interface ApiKeyPrincipal { tenantId: string; userId: string; projectId: 
 export function digestGatewayCredential(token: string): string {
   const master = process.env.SECRETS_MASTER_KEY;
   if (!master) throw new Error("SECRETS_MASTER_KEY is not configured");
-  return createHmac("sha256", `free-ai:gateway-api-key:v1:${master}`).update(token).digest("hex");
+  return createHmac("sha256", `rawaq:gateway-api-key:v1:${master}`).update(token).digest("hex");
 }
 
 /** Splits `fai_<tenantId>.<secret>`; returns null for anything that is not shaped like a key. */

@@ -1,8 +1,8 @@
-# Free Online AI Platform Engineering Instructions
+# RawaQ AI Engineering Instructions
 
 ## Project Identity
 
-Free Online AI Platform is a general-purpose AI platform.
+RawaQ AI is a general-purpose AI platform.
 It is not tied to one programming language, project, industry,
 database, model provider, or execution environment.
 
@@ -17,13 +17,10 @@ database, model provider, or execution environment.
 7. Never allow agents to bypass permissions or user instructions.
 8. Never connect agents directly to model providers.
 9. All provider communication must pass through the approved gateway.
-10. Free and paid models are two strictly separate sections. Paid is disabled by default and
-    runs only when all of these hold: paid models enabled, spending authorized by the owner,
-    a positive monthly cost limit, and the model has known input/output prices. Every request
-    names its tier; a FREE request never falls back to a PAID model (and vice versa); each paid
-    call is capped by the remaining monthly limit and its cost is recorded.
-11. Verify current pricing and licensing before enabling any service (paid prices are entered
-    by the owner and used for metering; never assume them).
+10. Free models only. There is no paid section: a model that is paid, or not proven free, is
+    never called, and a model a provider asks payment for is taken out of use. Never add paid
+    execution, prices or spending without the owner's approval.
+11. Verify current pricing and licensing before enabling any service (never assume a model is free).
 12. Every component needs explicit acceptance criteria.
 13. Run the available build, type, dependency, and security validations after each implementation task. The owner has explicitly removed automated test files and suites; do not recreate them without approval, and document the resulting regression risk.
 14. Report failures honestly.
@@ -64,5 +61,5 @@ Follow `README.md` (features and limits).
 The specification, ADR and status documents were removed by the owner; the code and
 `README.md` are the source of truth. Do not reintroduce specification documents
 without approval.
-Distribution and operation are npm-only (`packages/cli`, command `free-ai`).
+Distribution and operation are npm-only (`packages/cli`, command `rawaq`).
 Do not download models, activate providers, or start services without explicit approval.

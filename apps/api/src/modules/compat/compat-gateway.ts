@@ -28,7 +28,7 @@ export interface CompatDeps {
 
 const STATUS: Record<string, number> = {
   UNAUTHENTICATED: 401, FORBIDDEN: 403, PROJECT_ACCESS_DENIED: 403,
-  FREE_QUOTA_EXCEEDED: 429, PROVIDER_STREAM_TRUNCATED: 502, PROVIDER_RESPONSE_INVALID: 502, PROVIDER_RESPONSE_TOO_LARGE: 502, PROVIDER_CANCELLED: 499, PROVIDER_RATE_LIMITED: 429, NO_COMPATIBLE_MODEL: 404,
+  FREE_QUOTA_EXCEEDED: 429, PROVIDER_STREAM_TRUNCATED: 502, PROVIDER_RESPONSE_INVALID: 502, PROVIDER_RESPONSE_TOO_LARGE: 502, PROVIDER_CANCELLED: 499, PROVIDER_RATE_LIMITED: 429, PROVIDER_ACCOUNT_CREDIT_REQUIRED: 503, NO_COMPATIBLE_MODEL: 404,
   MODEL_NOT_AVAILABLE: 404, PROVIDER_NOT_FOUND: 404, INVALID_JSON: 400, CONTENT_TYPE_JSON_REQUIRED: 415,
   REQUEST_BODY_TOO_LARGE: 413, PROVIDER_TIMEOUT: 504, PROVIDER_NETWORK_ERROR: 502, PROVIDER_UPSTREAM_UNAVAILABLE: 502,
   MODEL_OUTPUT_LIMIT_EXCEEDED: 400,
@@ -64,7 +64,6 @@ function routerRequest(chat: CompatChat, requestId: string) {
     parameters: chat.parameters,
     requestId: `compat-${requestId}`,
     maxFallbacks: 2,
-    tier: "FREE",
   };
 }
 
@@ -141,7 +140,7 @@ export async function handleCompat(
       const created = Math.floor(Date.now() / 1000);
       sendJson(response, 200, {
         object: "list",
-        data: [{ id: "auto", object: "model", created, owned_by: "free-online-ai-platform" },
+        data: [{ id: "auto", object: "model", created, owned_by: "rawaq-ai" },
           ...models.map((model) => ({ id: model.providerKey ? `${model.providerKey}/${model.key}` : model.key, object: "model", created, owned_by: model.providerKey ?? "unknown" }))],
       }, requestId);
       return true;

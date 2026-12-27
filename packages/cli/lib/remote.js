@@ -44,15 +44,17 @@ export async function login(args) {
   const { flags } = parseArgs(args);
   const config = await requireConfig();
   const base = apiUrl(config);
-  const tenantId = flags.tenant && flags.tenant !== true ? flags.tenant : await ask("Workspace (tenant) ID: ");
-  const username = flags.user && flags.user !== true ? flags.user : await ask("Username: ");
+  let local = null;
+  try { local = JSON.parse(await readFile(paths().localOwner, "utf8")); } catch { /* not created here */ }
+  const tenantId = flags.tenant && flags.tenant !== true ? flags.tenant : local?.tenantId || await ask("Workspace (tenant) ID: ");
+  const username = flags.user && flags.user !== true ? flags.user : local?.username || await ask("Username: ");
   const password = await ask("Password (not shown): ", { hidden: true });
   const response = await fetch(`${base}/api/v1/auth/login`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tenantId, username, password }), signal: AbortSignal.timeout(20000)
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new CliError(`Login failed (${response.status}${body.code ? ` ${body.code}` : ""}).`, 2);
-  const cookie = (response.headers.getSetCookie?.() ?? []).map((c) => c.split(";", 1)[0]).find((c) => c.startsWith("freeai_session="));
+  const cookie = (response.headers.getSetCookie?.() ?? []).map((c) => c.split(";", 1)[0]).find((c) => c.startsWith("rawaq_session="));
   if (!cookie || !body.csrfToken) throw new CliError("The server did not return a session.", 2);
   await ensureDirs();
   await writeFile(sessionFile(), JSON.stringify({ base, session: cookie, csrf: body.csrfToken, expiresAt: body.expiresAt, user: body.user?.username ?? username }), { mode: 0o600 });
@@ -64,7 +66,7 @@ export async function login(args) {
 export async function logout() {
   const session = await loadSession();
   if (session) {
-    await fetch(`${session.base}/api/v1/auth/logout`, { method: "POST", headers: { cookie: `${session.session}; freeai_csrf=${encodeURIComponent(session.csrf)}`, "x-csrf-token": session.csrf }, signal: AbortSignal.timeout(10000) }).catch(() => {});
+    await fetch(`${session.base}/api/v1/auth/logout`, { method: "POST", headers: { cookie: `${session.session}; rawaq_csrf=${encodeURIComponent(session.csrf)}`, "x-csrf-token": session.csrf }, signal: AbortSignal.timeout(10000) }).catch(() => {});
     await rm(sessionFile(), { force: true });
   }
   out("Signed out.");
@@ -72,17 +74,17 @@ export async function logout() {
 
 async function api(method, path, body) {
   const session = await loadSession();
-  if (!session) throw new CliError("Not signed in. Run 'free-ai login'.", 2);
+  if (!session) throw new CliError("Not signed in. Run 'rawaq login'.", 2);
   const config = await requireConfig();
-  if (session.base !== apiUrl(config)) throw new CliError("The saved session belongs to a different API address. Run 'free-ai login'.", 2);
+  if (session.base !== apiUrl(config)) throw new CliError("The saved session belongs to a different API address. Run 'rawaq login'.", 2);
   const response = await fetch(`${session.base}${path}`, {
     method, signal: AbortSignal.timeout(120000),
-    headers: { cookie: `${session.session}; freeai_csrf=${encodeURIComponent(session.csrf)}`, "x-csrf-token": session.csrf, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    headers: { cookie: `${session.session}; rawaq_csrf=${encodeURIComponent(session.csrf)}`, "x-csrf-token": session.csrf, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {})
   });
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
-  if (response.status === 401) throw new CliError("Session expired. Run 'free-ai login'.", 2);
+  if (response.status === 401) throw new CliError("Session expired. Run 'rawaq login'.", 2);
   if (!response.ok && response.status !== 202) throw new CliError(`${data.code ?? "ERROR"} (${response.status})${data.message ? `: ${data.message}` : ""}${data.problems ? `\n - ${data.problems.join("\n - ")}` : ""}`, 1);
   return data;
 }
@@ -113,11 +115,11 @@ function catalogCommand(kind) {
       const definition = await readJsonFile(flags.file);
       const created = await api("POST", `/api/v1/catalog/${KIND[kind]}`, definition);
       out(`${created.kind} '${created.key}' added (${created.status}).`);
-      if (kind === "plugins") out(`Review it, then enable it: free-ai plugins enable ${created.key}`);
+      if (kind === "plugins") out(`Review it, then enable it: rawaq plugins enable ${created.key}`);
       return;
     }
     const key = positional[0];
-    if (!key) throw new CliError(`Usage: free-ai ${kind} ${sub} <key>`, 2);
+    if (!key) throw new CliError(`Usage: rawaq ${kind} ${sub} <key>`, 2);
     if (sub === "enable" || sub === "disable") {
       if (sub === "enable" && kind === "plugins") {
         const data = await api("GET", "/api/v1/catalog");
@@ -144,20 +146,20 @@ export async function agents(args) {
     let definition;
     if (flags.file) definition = await readJsonFile(flags.file);
     else {
-      if (!flags.key || !flags.name || !flags.role || !flags.instructions) throw new CliError("Usage: free-ai agents add --key K --name N --role r1,r2 --instructions TEXT [--capability CODING,PLANNING] [--tool file.read,...] [--description D]  (or --file agent.json)", 2);
+      if (!flags.key || !flags.name || !flags.role || !flags.instructions) throw new CliError("Usage: rawaq agents add --key K --name N --role r1,r2 --instructions TEXT [--capability CODING,PLANNING] [--tool file.read,...] [--description D]  (or --file agent.json)", 2);
       definition = { key: flags.key, name: flags.name, description: flags.description && flags.description !== true ? flags.description : flags.name, systemInstructions: flags.instructions,
         roles: String(flags.role).split(",").filter(Boolean), capabilities: String(flags.capability && flags.capability !== true ? flags.capability : "REASONING").split(",").filter(Boolean), allowedTools: flags.tool && flags.tool !== true ? String(flags.tool).split(",").filter(Boolean) : [] };
     }
     const created = await api("POST", "/api/v1/agents", definition);
-    out(`Agent '${created.key}' created as ${created.status}. Roles: ${(definition.roles ?? []).join(", ")}. Activate it: free-ai agents activate ${created.id} ${created.currentVersion}`);
+    out(`Agent '${created.key}' created as ${created.status}. Roles: ${(definition.roles ?? []).join(", ")}. Activate it: rawaq agents activate ${created.id} ${created.currentVersion}`);
     return;
   }
   if (sub === "activate") {
     const [id, version] = positional;
-    if (!id || !version) throw new CliError("Usage: free-ai agents activate <id> <version>", 2);
+    if (!id || !version) throw new CliError("Usage: rawaq agents activate <id> <version>", 2);
     out(JSON.stringify(await api("POST", `/api/v1/agents/${id}/activate`, { version }))); return;
   }
-  if (sub === "disable") { if (!positional[0]) throw new CliError("Usage: free-ai agents disable <id>", 2); out(JSON.stringify(await api("POST", `/api/v1/agents/${positional[0]}/disable`, {}))); return; }
+  if (sub === "disable") { if (!positional[0]) throw new CliError("Usage: rawaq agents disable <id>", 2); out(JSON.stringify(await api("POST", `/api/v1/agents/${positional[0]}/disable`, {}))); return; }
   throw new CliError(`Unknown subcommand '${sub}'.`, 2);
 }
 
@@ -169,7 +171,7 @@ export async function approvals(args) {
     table((await api("GET", `/api/v1/approvals?${q}`)).items.map((a) => ({ ...a, summary: a.summary.slice(0, 60) })), [["id", 28], ["risk", 13], ["roleKey", 22], ["actionKey", 18], ["summary", 60]]); return;
   }
   const id = positional[0];
-  if (!id || !["approve", "reject"].includes(sub)) throw new CliError("Usage: free-ai approvals list [--project ID] [--status S] | approve <id> | reject <id> [--comment TEXT]", 2);
+  if (!id || !["approve", "reject"].includes(sub)) throw new CliError("Usage: rawaq approvals list [--project ID] [--status S] | approve <id> | reject <id> [--comment TEXT]", 2);
   if (sub === "approve") {
     // Approving is a human decision: never possible from a script or pipe, and --yes does not bypass it.
     if (!process.stdin.isTTY) throw new CliError("Approvals must be given by a person in an interactive terminal.", 2);
@@ -184,10 +186,13 @@ export async function approvals(args) {
 export async function plan(args) {
   const { rest } = parseArgs(args);
   const [projectId, ...goal] = rest;
-  if (!projectId || goal.length === 0) throw new CliError('Usage: free-ai plan <projectId> "<goal>"  (free models only; creates tasks, executes nothing)', 2);
+  if (!projectId || goal.length === 0) throw new CliError('Usage: rawaq plan <projectId> "<goal>"  (free models only; creates tasks, executes nothing)', 2);
   const result = await api("POST", `/api/v1/projects/${projectId}/orchestrate`, { goal: goal.join(" ") });
   out(`${result.summary}\nModel: ${result.providerKey}/${result.modelKey}`);
   table(result.tasks, [["ref", 5], ["role", 24], ["id", 28], ["title", 50]]);
   if (result.approvalsRequiredLater.length) out(`\nWill need your approval later: ${result.approvalsRequiredLater.map((a) => `${a.task}:${a.action}`).join(", ")}`);
   out(`\n${result.note}`);
 }
+
+// Used by the interactive terminal session (chat.js).
+export { api as sessionApi, ask as askLine, loadSession };

@@ -46,7 +46,7 @@ export class RuntimeManagementService {
   async enroll(raw: unknown) {
     const input = EnrollRuntimeSchema.parse(raw);
     const codeHash = hashToken(input.pairingCode);
-    const pairing = await prisma.devicePairing.findUnique({ where: { codeHash } });
+    const pairing = await this.lookupByHash(codeHash, (tx) => tx.devicePairing.findUnique({ where: { codeHash } }));
     const now = new Date();
     if (!pairing || pairing.consumedAt || pairing.expiresAt <= now) throw new Error("RUNTIME_PAIRING_CODE_INVALID");
 
@@ -353,9 +353,18 @@ export class RuntimeManagementService {
   }
 
 
+  // Row-level security exposes only the row whose secret hash the caller presents.
+  private async lookupByHash<T>(hash: string, query: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('app.lookup_hash', ${hash}, true)`;
+      return query(tx);
+    });
+  }
+
   private async authenticateDevice(token: string) {
     if (token.length < 40 || token.length > 200) throw new Error("RUNTIME_DEVICE_UNAUTHORIZED");
-    const device = await prisma.runtimeDevice.findUnique({ where: { tokenHash: hashToken(token) } });
+    const tokenHash = hashToken(token);
+    const device = await this.lookupByHash(tokenHash, (tx) => tx.runtimeDevice.findUnique({ where: { tokenHash } }));
     if (!device || device.status !== "PAIRED" || device.revokedAt || device.tokenExpiresAt <= new Date()) {
       throw new Error("RUNTIME_DEVICE_UNAUTHORIZED");
     }

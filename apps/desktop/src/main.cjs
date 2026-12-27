@@ -12,7 +12,7 @@ const { access, mkdir } = require("node:fs/promises");
 
 let serviceOrigin = null;
 let mainWindow;
-let cliCommand = process.platform === "win32" ? "free-ai.cmd" : "free-ai";
+let cliCommand = process.platform === "win32" ? "rawaq.cmd" : "rawaq";
 let operation = null;
 
 // GUI apps on macOS/Linux start with a minimal PATH (no Homebrew, no ~/.local/bin).
@@ -63,7 +63,7 @@ function runCli(args, timeout = 15 * 60 * 1000, extraEnv = {}) {
     child.once("close", code => {
       clearTimeout(timer);
       if (code === 0) resolve({ code, stdout, stderr });
-      else reject(new Error(redact((stderr || stdout || `free-ai exited with code ${code}`).trim())));
+      else reject(new Error(redact((stderr || stdout || `rawaq exited with code ${code}`).trim())));
     });
   });
 }
@@ -82,15 +82,15 @@ async function npmAvailable() {
 
 async function findCli() {
   const userPrefix = path.join(app.getPath("userData"), "npm-global");
-  const userCli = process.platform === "win32" ? path.join(userPrefix, "free-ai.cmd") : path.join(userPrefix, "bin", "free-ai");
+  const userCli = process.platform === "win32" ? path.join(userPrefix, "rawaq.cmd") : path.join(userPrefix, "bin", "rawaq");
   try { await access(userCli); cliCommand = userCli; return userCli; } catch {}
-  if (process.env.FREE_AI_CLI_PATH) {
-    cliCommand = process.env.FREE_AI_CLI_PATH;
+  if (process.env.RAWAQ_CLI_PATH) {
+    cliCommand = process.env.RAWAQ_CLI_PATH;
     return cliCommand;
   }
   const candidates = process.platform === "win32"
-    ? [["where.exe", ["free-ai.cmd"]], ["where.exe", ["free-ai"]]]
-    : [["which", ["free-ai"]]];
+    ? [["where.exe", ["rawaq.cmd"]], ["where.exe", ["rawaq"]]]
+    : [["which", ["rawaq"]]];
   for (const [command, args] of candidates) {
     try {
       const result = await execFileAsync(command, args, { windowsHide: true });
@@ -98,7 +98,7 @@ async function findCli() {
       if (found) { cliCommand = found; return found; }
     } catch { /* try next command name */ }
   }
-  throw new Error("The free-ai CLI is not installed.");
+  throw new Error("The rawaq CLI is not installed.");
 }
 
 async function ensureCli() {
@@ -109,11 +109,11 @@ async function ensureCli() {
   const binaryDirectory = process.platform === "win32" ? userPrefix : path.join(userPrefix, "bin");
   const installEnv = { ...process.env, npm_config_prefix: userPrefix, PATH: binaryDirectory + path.delimiter + process.env.PATH };
   await new Promise((resolve, reject) => {
-    const child = spawn(commandFor(command), ["install", "--global", "free-online-ai-platform"], {
+    const child = spawn(commandFor(command), ["install", "--global", "rawaq-ai"], {
       shell: process.platform === "win32", windowsHide: true, stdio: "inherit", env: installEnv
     });
     child.once("error", reject);
-    child.once("close", code => code === 0 ? resolve() : reject(new Error("Could not install the free-ai command from npm. Check network access and npm registry permissions.")));
+    child.once("close", code => code === 0 ? resolve() : reject(new Error("Could not install the rawaq command from npm. Check network access and npm registry permissions.")));
   });
   await findCli();
 }
@@ -147,13 +147,13 @@ async function waitForPlatform() {
     }
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
-  throw new Error("The platform did not become healthy within 3 minutes. Run 'free-ai status' and 'free-ai logs' in a terminal.");
+  throw new Error("The platform did not become healthy within 3 minutes. Run 'rawaq status' and 'rawaq logs' in a terminal.");
 }
 
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440, height: 940, minWidth: 960, minHeight: 640,
-    title: "Free Online AI Platform", backgroundColor: "#0b1020", show: false,
+    title: "RawaQ AI", icon: path.join(__dirname, "icon.png"), backgroundColor: "#0b1020", show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -198,14 +198,14 @@ ipcMain.handle("platform:install-and-start", async (event, options) => {
     title: "Approve installation",
     message: "Install and start the local platform?",
     detail: [
-      hasCli ? "The free-ai command is already installed." : "Runs: npm install --global free-online-ai-platform (into this app's own folder, not system-wide).",
+      hasCli ? "The rawaq command is already installed." : "Runs: npm install --global rawaq-ai (into this app's own folder, not system-wide).",
       input.databaseUrl ? (input.admin ? "Uses the admin database URL once to create a restricted application role. The URL is not stored." : "Uses the restricted application database URL you entered.") : "Uses the existing installation settings.",
       "Applies database migrations and starts local services on 127.0.0.1 only.",
       "No AI models are downloaded and no provider is activated."
     ].join("\n")
   });
   if (decision.response !== 1) throw new Error("Installation cancelled. Nothing was changed.");
-  const dbEnv = input.databaseUrl ? (input.admin ? { FREE_AI_ADMIN_DATABASE_URL: input.databaseUrl } : { FREE_AI_DATABASE_URL: input.databaseUrl }) : {};
+  const dbEnv = input.databaseUrl ? (input.admin ? { RAWAQ_ADMIN_DATABASE_URL: input.databaseUrl } : { RAWAQ_DATABASE_URL: input.databaseUrl }) : {};
   operation = (async () => {
     await ensureCli();
     await runCli(["install", "--no-start"], 15 * 60 * 1000, dbEnv);

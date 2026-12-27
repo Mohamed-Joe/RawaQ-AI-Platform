@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { existsSync } from "node:fs";
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -10,6 +10,7 @@ import {
 } from "./core.js";
 import { assertSafeApplicationRole, clientGenerated, createBackup, generateClient, inspectRole, migrateDeploy, provisionApplicationRole, restoreBackup, toolExists } from "./db.js";
 import { runSupervisor, startSupervisor, stopSupervisor, supervisorStatus } from "./supervisor.js";
+import { banner } from "./ui.js";
 
 const out = (text = "") => process.stdout.write(`${text}\n`);
 
@@ -67,16 +68,16 @@ export async function install(args) {
   if (f["web-port"]) { overrides.WEB_PORT = validPort(f["web-port"], "--web-port"); delete overrides.WEB_ORIGIN; }
   const config = newConfig(overrides);
 
-  let adminUrl = f["admin-database-url"] || process.env.FREE_AI_ADMIN_DATABASE_URL || "";
-  let appUrl = f["database-url"] || process.env.FREE_AI_DATABASE_URL || config.DATABASE_URL || "";
+  let adminUrl = f["admin-database-url"] || process.env.RAWAQ_ADMIN_DATABASE_URL || "";
+  let appUrl = f["database-url"] || process.env.RAWAQ_DATABASE_URL || config.DATABASE_URL || "";
   if (!adminUrl && !appUrl) {
     out("PostgreSQL is required (not installed by this CLI). Provide either:");
-    out("  - an admin URL, used once to create the restricted 'freeai_app' role (never stored), or");
+    out("  - an admin URL, used once to create the restricted 'rawaq_app' role (never stored), or");
     out("  - the URL of an existing restricted application role.");
     adminUrl = await prompt("Admin PostgreSQL URL (blank to enter an application URL): ");
     if (!adminUrl) appUrl = await prompt("Application PostgreSQL URL: ");
   }
-  if (!adminUrl && !appUrl) throw new CliError("A database is required. Use --admin-database-url or --database-url (or FREE_AI_ADMIN_DATABASE_URL / FREE_AI_DATABASE_URL).", 2);
+  if (!adminUrl && !appUrl) throw new CliError("A database is required. Use --admin-database-url or --database-url (or RAWAQ_ADMIN_DATABASE_URL / RAWAQ_DATABASE_URL).", 2);
 
   if (!clientGenerated()) { out("Generating the database client..."); generateClient(); }
   if (adminUrl) { out("Creating restricted application role..."); appUrl = provisionApplicationRole(adminUrl); }
@@ -86,15 +87,120 @@ export async function install(args) {
   migrateDeploy(appUrl);
   await writeConfig(config);
   out("");
+  process.stdout.write(banner({ version: VERSION, lines: ["installed"] }));
   out(`${APP_NAME} ${VERSION} is installed.`);
   out(`Configuration: ${paths().config} (private, includes secrets)`);
   out(`Database: ${redact(appUrl)}`);
-  out("Next: 'free-ai start', then open the web console and complete first-owner setup.");
-  out("The one-time setup token: free-ai config get BOOTSTRAP_TOKEN --reveal");
-  if (!f["no-start"] && !args.includes("--no-start")) out("(Services are not started automatically; run 'free-ai start'.)");
+  out("Next: 'rawaq start'. It creates the local administrator and opens the console in your browser.");
+  if (!f["no-start"] && !args.includes("--no-start")) out("(Services are not started automatically; run 'rawaq start'.)");
 }
 
-export async function start() {
+// ---- Local sign-in: the administrator is created on this machine; its password is never shown or stored. ----
+async function waitForApi(config, seconds = 40) {
+  for (let i = 0; i < seconds * 2; i += 1) {
+    if (await probe(`${apiUrl(config)}/health`)) return;
+    await new Promise((resolveWait) => setTimeout(resolveWait, 500));
+  }
+  throw new CliError("The API did not become healthy in time. Check 'rawaq logs api'.", 3);
+}
+
+async function localApi(config, path, { method = "POST", body, headers = {} } = {}) {
+  const response = await fetch(`${apiUrl(config)}${path}`, {
+    method,
+    headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(15_000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new CliError(`The platform refused the request (${response.status} ${data.code || ""}).`.trim(), 3);
+  return data;
+}
+
+async function ensureLocalOwner(config) {
+  const file = paths().localOwner;
+  if (existsSync(file)) {
+    try { const saved = JSON.parse(await readFile(file, "utf8")); if (saved.tenantId) return saved; } catch { /* recreate below */ }
+  }
+  const status = await localApi(config, "/api/v1/auth/bootstrap/status", { method: "GET" });
+  if (!status.available) throw new CliError("This platform already has an administrator that was not created by this command line. Sign in with that account's credentials.", 3);
+  // The generated password is dropped on purpose: sign-in happens through single-use local tickets.
+  const created = await localApi(config, "/api/v1/auth/bootstrap", { body: { bootstrapToken: config.BOOTSTRAP_TOKEN, tenantName: "Local platform", tenantSlug: "local-platform", localOwner: true } });
+  const owner = { tenantId: created.tenant.id, username: created.user.username };
+  await writeFile(file, JSON.stringify(owner), { mode: 0o600 });
+  return owner;
+}
+
+function openInBrowser(url) {
+  const graphical = process.platform === "win32" || process.platform === "darwin" || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+  if (!graphical) return false;
+  const [command, args] = process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
+    : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+  try {
+    const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
+    child.on("error", () => {});
+    child.unref();
+    return true;
+  } catch { return false; }
+}
+
+function readHidden(prompt) {
+  return new Promise((resolveRead, rejectRead) => {
+    if (!process.stdin.isTTY) { rejectRead(new CliError("This command needs an interactive terminal.", 2)); return; }
+    process.stdout.write(prompt);
+    let value = "";
+    process.stdin.setRawMode(true); process.stdin.resume(); process.stdin.setEncoding("utf8");
+    const onData = (chunk) => {
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n") { done(); resolveRead(value); return; }
+        if (ch === "\u0003") { done(); rejectRead(new CliError("Cancelled.", 130)); return; }
+        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1);
+        else if (ch >= " ") value += ch;
+      }
+    };
+    const done = () => { process.stdin.removeListener("data", onData); process.stdin.setRawMode(false); process.stdin.pause(); process.stdout.write("\n"); };
+    process.stdin.on("data", onData);
+  });
+}
+
+export async function passwd() {
+  const config = await requireConfig();
+  if (!config.LOCAL_ADMIN_TOKEN || config.LOCAL_ADMIN_TOKEN.length < 32) throw new CliError("Run 'rawaq open' once, then 'rawaq restart', and try again.", 3);
+  const { running } = await supervisorStatus();
+  if (!running) throw new CliError("The platform is not running. Run 'rawaq start' first.", 3);
+  await waitForApi(config);
+  const owner = await ensureLocalOwner(config);
+  const first = await readHidden("New administrator password (min 12 characters): ");
+  if (first.length < 12) throw new CliError("The password must be at least 12 characters.", 2);
+  const second = await readHidden("Repeat the password: ");
+  if (first !== second) throw new CliError("The passwords do not match. Nothing was changed.", 2);
+  const result = await localApi(config, "/api/v1/local/password", { body: { tenantId: owner.tenantId, password: first }, headers: { "x-local-admin-token": config.LOCAL_ADMIN_TOKEN } });
+  out("Administrator password updated.");
+  out(`Platform ID: ${owner.tenantId}`);
+  out(`Username: ${result.username}`);
+}
+
+export async function openConsole(args = []) {
+  const config = await requireConfig();
+  if (!config.LOCAL_ADMIN_TOKEN || config.LOCAL_ADMIN_TOKEN.length < 32) {
+    config.LOCAL_ADMIN_TOKEN = newConfig({}).LOCAL_ADMIN_TOKEN;
+    await writeConfig(config);
+    throw new CliError("A local sign-in key was added to the configuration. Run 'rawaq restart', then 'rawaq open'.", 3);
+  }
+  const { running } = await supervisorStatus();
+  if (!running) throw new CliError("The platform is not running. Run 'rawaq start' first.", 3);
+  await waitForApi(config);
+  const owner = await ensureLocalOwner(config);
+  const ticket = await localApi(config, "/api/v1/local/ticket", { body: { tenantId: owner.tenantId }, headers: { "x-local-admin-token": config.LOCAL_ADMIN_TOKEN } });
+  const url = `${webUrl(config)}/#ticket=${encodeURIComponent(ticket.ticket)}&user=${encodeURIComponent(ticket.username)}`;
+  if (args.includes("--no-open") || !openInBrowser(url)) {
+    out(`Console: ${webUrl(config)}`);
+    out("No browser was opened. Run 'rawaq open' on a machine with a graphical session to sign in.");
+  } else {
+    out(`Opened ${webUrl(config)} in your browser. The sign-in link works once and expires in one minute; run 'rawaq open' for a new one.`);
+  }
+}
+
+export async function start(args = []) {
   requireNode();
   const config = await requireConfig();
   assertSafeApplicationRole(config.DATABASE_URL);
@@ -102,6 +208,10 @@ export async function start() {
   out(result.alreadyRunning ? "Already running." : "Started.");
   out(`Web: ${webUrl(config)}`);
   out(`API: ${apiUrl(config)}`);
+  await waitForApi(config);
+  const owner = await ensureLocalOwner(config);
+  out(`Administrator account ready: ${owner.username}  (run 'rawaq account' for sign-in options)`);
+  if (!args.includes("--no-open")) await openConsole(args);
 }
 
 export async function stop() {
@@ -110,7 +220,7 @@ export async function stop() {
 
 export async function restart() {
   await stopSupervisor();
-  await start();
+  await start(["--no-open"]);
 }
 
 export async function status() {
@@ -127,7 +237,7 @@ export async function status() {
 export async function logs(args) {
   const { flags: f, rest } = flags(args);
   const name = rest[0] || "api";
-  if (!["api", "web"].includes(name)) throw new CliError("Usage: free-ai logs [api|web] [--lines N] [--follow]", 2);
+  if (!["api", "web"].includes(name)) throw new CliError("Usage: rawaq logs [api|web] [--lines N] [--follow]", 2);
   const file = join(paths().logs, `${name}.log`);
   if (!existsSync(file)) throw new CliError(`No log yet: ${file}`, 2);
   const show = async () => (await readFile(file, "utf8")).split("\n").slice(-Number(f.lines || 100)).join("\n");
@@ -158,15 +268,15 @@ export async function config(args) {
     return out(current[key]);
   }
   if (action === "set") {
-    if (!EDITABLE_KEYS.includes(key) || valueParts.length === 0) throw new CliError(`Usage: free-ai config set <${EDITABLE_KEYS.join("|")}> <value>`, 2);
+    if (!EDITABLE_KEYS.includes(key) || valueParts.length === 0) throw new CliError(`Usage: rawaq config set <${EDITABLE_KEYS.join("|")}> <value>`, 2);
     const before = { api: apiUrl(current), web: webUrl(current) };
     current[key] = valueParts.join(" ");
     if (["API_HOST", "API_PORT"].includes(key) && current.API_BASE_URL === before.api) current.API_BASE_URL = apiUrl(current);
     if (["WEB_HOST", "WEB_PORT"].includes(key) && current.WEB_ORIGIN === before.web) current.WEB_ORIGIN = webUrl(current);
     await writeConfig(current);
-    return out(`${key} updated. Run 'free-ai restart' to apply.`);
+    return out(`${key} updated. Run 'rawaq restart' to apply.`);
   }
-  throw new CliError("Usage: free-ai config [show|get KEY|set KEY VALUE|path]", 2);
+  throw new CliError("Usage: rawaq config [show|get KEY|set KEY VALUE|path]", 2);
 }
 
 export async function doctor() {
@@ -197,20 +307,20 @@ export async function doctor() {
 export async function backup(args) {
   const { rest } = flags(args);
   const config = await requireConfig();
-  if (!config.BACKUP_DATABASE_URL) throw new CliError("Set BACKUP_DATABASE_URL to a backup role with BYPASSRLS first: free-ai config set BACKUP_DATABASE_URL <url>", 2);
+  if (!config.BACKUP_DATABASE_URL) throw new CliError("Set BACKUP_DATABASE_URL to a backup role with BYPASSRLS first: rawaq config set BACKUP_DATABASE_URL <url>", 2);
   const file = await createBackup(config.BACKUP_DATABASE_URL);
   out(`Backup created: ${rest[0] ? `${file} (ignore custom path: backups are kept in the data directory)` : file}`);
 }
 
 export async function restore(args) {
   const { flags: f, rest } = flags(args);
-  if (!rest[0]) throw new CliError("Usage: free-ai restore <backup-file> --yes  (restores into the EMPTY database in RESTORE_DATABASE_URL)", 2);
-  if ((await supervisorStatus()).running) throw new CliError("Stop services first: free-ai stop", 2);
+  if (!rest[0]) throw new CliError("Usage: rawaq restore <backup-file> --yes  (restores into the EMPTY database in RESTORE_DATABASE_URL)", 2);
+  if ((await supervisorStatus()).running) throw new CliError("Stop services first: rawaq stop", 2);
   const target = process.env.RESTORE_DATABASE_URL;
   if (!target) throw new CliError("Set RESTORE_DATABASE_URL to a BYPASSRLS/admin URL of a new, empty database.", 2);
   if (!f.yes) throw new CliError("Add --yes to confirm the restore target is a new, empty database.", 2);
   restoreBackup(target, rest[0]);
-  out("Restore succeeded. Point DATABASE_URL at the restored database (free-ai config set DATABASE_URL ...) and run 'free-ai doctor'.");
+  out("Restore succeeded. Point DATABASE_URL at the restored database (rawaq config set DATABASE_URL ...) and run 'rawaq doctor'.");
 }
 
 export async function migrate() {
@@ -225,7 +335,7 @@ function installVersion(version) {
 
 function globalCli() {
   const root = npmCapture(["root", "--global"]).stdout.trim();
-  return join(root, PACKAGE_NAME, "bin", "free-ai.js");
+  return join(root, PACKAGE_NAME, "bin", "rawaq.js");
 }
 
 export async function update(args) {
@@ -264,7 +374,7 @@ export async function update(args) {
   const restored = installVersion(VERSION);
   if (restored && wasRunning) spawnSync(process.execPath, [globalCli(), "start"], { stdio: "inherit", windowsHide: true });
   out(restored ? `Application files restored to ${VERSION}.` : `Automatic rollback FAILED. Run: npm install --global ${PACKAGE_NAME}@${VERSION}`);
-  if (migrated || !backupFile) out("Database migrations may already be applied. If the old version misbehaves, restore the pre-update backup into a new empty database (free-ai restore).");
+  if (migrated || !backupFile) out("Database migrations may already be applied. If the old version misbehaves, restore the pre-update backup into a new empty database (rawaq restore).");
   if (backupFile) out(`Pre-update backup: ${backupFile}`);
   throw new CliError("Update failed.", 4);
 }
@@ -311,36 +421,84 @@ export async function urls(kind) {
   out(kind === "api" ? apiUrl(config) : webUrl(config));
 }
 
-export const HELP = `${APP_NAME} CLI (free-ai) ${VERSION}
+export async function account() {
+  const config = await requireConfig();
+  const file = paths().localOwner;
+  let owner = null;
+  try { owner = JSON.parse(await readFile(file, "utf8")); } catch { /* none yet */ }
+  const { running } = await supervisorStatus();
+  out("Account");
+  if (!owner) {
+    out("  No local administrator yet. It is created automatically the first time you run 'rawaq start'.");
+    out("  You do not type a username or password to create it.");
+    return;
+  }
+  out(`  Username:    ${owner.username}`);
+  out(`  Platform ID: ${owner.tenantId}`);
+  out(`  Console:     ${webUrl(config)}  (${running ? "running" : "stopped, run 'rawaq start'"})`);
+  out("");
+  out("Sign in");
+  out("  rawaq open      opens the console already signed in (one-time link, expires in 1 minute)");
+  out("  rawaq passwd    sets a password if you also want to sign in by typing it");
+  out("  rawaq login     signs the terminal in for skills, roles, plugins, agents, approvals and plan");
+  out("Add other people from the console, Users page.");
+}
 
-Usage: free-ai <command>
+export const HELP = `${APP_NAME} CLI (rawaq) ${VERSION}
 
-  install   Configure and prepare the platform (PostgreSQL required)
-              --admin-database-url URL   create the restricted app role (URL not stored)
-              --database-url URL         use an existing restricted role
-              --api-port N --web-port N  override default ports
-  start | stop | restart | status
-  update    [--check] [--no-backup] [--yes]   Update from npm with backup and rollback (asks first)
-  rollback  [--yes]   Reinstall the previous version recorded by 'update' (asks first)
-  doctor    Check prerequisites and installation health
-  logs      [api|web] [--lines N] [--follow]
-  config    [show | get KEY [--reveal] | set KEY VALUE | path]
-  backup    Create a verified PostgreSQL backup (needs BACKUP_DATABASE_URL)
-  restore   <file> --yes   Restore into a new, empty database (RESTORE_DATABASE_URL)
-  migrate   Apply pending database migrations
-  url | api-url | version
+Usage: rawaq [command] [options]        rawaq help = this list
+
+START HERE (first time)
+  1. rawaq install --admin-database-url URL   Prepare the platform (PostgreSQL must already run; it is never installed by this CLI)
+  2. rawaq start                              Start it. The administrator account is created for you, no sign-up form
+  3. rawaq open                               Open the web console already signed in
+
+CHAT IN THE TERMINAL
+  rawaq                    Interactive session with the free models, with file and command tools
+                             --model M   --resume [id]   --no-tools
+  rawaq -p "question"      Print one answer (read-only tools) and exit
+
+ACCOUNT
+  account                  Show your username, platform ID and every way to sign in
+  open [--no-open]         Open the console signed in (one-time link, valid 1 minute, used once)
+  passwd                   Set the administrator password (hidden prompt, min 12 characters)
+  login [--user U]         Sign the terminal in (asks the password; it is never stored). Needed for catalog commands
+  logout                   Sign the terminal out
+
+PLATFORM CONTROL
+  start [--no-open]        Start the API and the web console, then open it
+  stop | restart | status  Control and inspect the running platform
+  url | api-url            Print the console address | the API address
+  logs [api|web] [--lines N] [--follow]
+  doctor                   Check Node, PostgreSQL, ports and installation health
+  config [show | get KEY [--reveal] | set KEY VALUE | path]
+
+DATA AND VERSIONS
+  install [--database-url URL] [--api-port N] [--web-port N]   Re-run setup or change ports
+  migrate                  Apply pending database migrations
+  backup                   Verified PostgreSQL backup (needs BACKUP_DATABASE_URL)
+  restore <file> --yes     Restore into a new, empty database (needs RESTORE_DATABASE_URL)
+  update [--check] [--no-backup] [--yes]   Update from npm with backup and rollback (asks first)
+  rollback [--yes]         Go back to the version saved before the last update (asks first)
   uninstall [--purge] [--yes]   Remove the package; --purge also deletes local data
+  version | about          Version | logo and copyright
 
-Governed catalog (needs a running platform and 'free-ai login'):
-  login | logout                       Sign in with your workspace account (password is never stored)
-  skills   list | actions | add --file F | enable|disable|remove KEY
-  roles    list | add --file F | enable|disable|remove KEY
-  plugins  list | install --file F | enable|disable|remove KEY   (declarative JSON only; installed disabled)
-  agents   list | add --key K --name N --role R[,R] --instructions T | activate ID VERSION | disable ID
-  approvals list [--project ID] [--status S] | approve ID | reject ID   (approve: interactive terminal only)
-  plan     <projectId> "<goal>"        Free-model plan -> tasks; nothing is executed
+CATALOG (platform running and 'rawaq login' done)
+  skills    list | actions | add --file F | enable|disable|remove KEY
+  roles     list | add --file F | enable|disable|remove KEY
+  plugins   list | install --file F | enable|disable|remove KEY   (declarative JSON only, installed disabled)
+  agents    list | add --key K --name N --role R[,R] --instructions T | activate ID VERSION | disable ID
+  approvals list [--project ID] [--status S] | approve ID | reject ID   (approve needs an interactive terminal)
+  plan      <projectId> "<goal>"   Free-model plan turned into tasks. Nothing is executed
 
-PostgreSQL is never installed or dropped by this CLI. No AI models are downloaded.
+HOW THE WEB CONSOLE WORKS
+  Opens:      'rawaq start' serves the console on this machine only (default http://127.0.0.1:4173) and opens your browser.
+              Over SSH or without a screen it prints the address; run 'rawaq open' on a machine with a browser.
+  Connects:   the console talks to the local API (default port 3000). Nothing is sent to a RawaQ server.
+              Models are reached only through the gateway, using the provider keys you paste in the console.
+  Happens:    free models only; a model is checked before use; quota use and warnings show in the console.
+  Never:      no paid model is used, no model weights are downloaded, no provider is activated without your key,
+              keys are never printed or logged, PostgreSQL is never installed or dropped.
 `;
 
 export { runSupervisor };

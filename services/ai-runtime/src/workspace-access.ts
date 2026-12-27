@@ -103,7 +103,7 @@ export class LinuxWorkspaceAccess {
       if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("WORKSPACE_FILE_TOO_LARGE");
 
       const { parent, name } = await this.openParent(relativePath);
-      const tempName = `.freeai-${randomUUID()}.tmp`;
+      const tempName = `.rawaq-${randomUUID()}.tmp`;
       const tempPath = `${FD_ROOT}/${parent.fd}/${tempName}`;
       const destination = `${FD_ROOT}/${parent.fd}/${name}`;
       try {

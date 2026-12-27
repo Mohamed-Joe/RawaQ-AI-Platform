@@ -1,0 +1,89 @@
+// One provider's own page: how connecting works, the key form, and the models its key unlocks.
+import { findInCatalog } from "../provider-catalog.js";
+import { connectProvider, ensureConnectionsAllowed, isConnected } from "../provider-connect-flow.js";
+import { generatedMark } from "../provider-identity.js";
+import { S, apiRequest, content, escapeHtml, openAuth, renderSection, showToast } from "../core.js";
+
+export async function renderProviderDetail(key) {
+  const preset = findInCatalog(key);
+  renderSection("providers", preset ? preset.name : "Provider", "⌘");
+  content.querySelector(".info-panel")?.remove();
+  const section = content.querySelector(".section-status");
+  if (!preset) { section.innerHTML = `<p class="error-state">Unknown provider.</p><a class="primary-button" href="/providers">Back to providers</a>`; return; }
+  if (!S.authState) { section.innerHTML = `<button class="primary-button" id="pd-sign-in">Sign in</button>`; section.querySelector("#pd-sign-in").addEventListener("click", () => openAuth("login")); return; }
+  const policy = await ensureConnectionsAllowed();
+  let saved = null;
+  try { saved = (await apiRequest("/api/v1/providers")).items.find((p) => p.key === key) ?? null; } catch { /* page still usable */ }
+  if (!section.isConnected) return;
+  const ok = isConnected(saved);
+  section.innerHTML = `<div class="pd-top">${generatedMark(preset.name, "cloud")}<div><h2>${escapeHtml(preset.name)}</h2>
+      <span class="pv-status ${ok ? "ok" : "off"}" id="pd-status"><i></i><b>${ok ? "Connected" : "Not connected"}</b></span></div>
+      <a class="pv-docs" href="${escapeHtml(preset.documentationUrl)}" target="_blank" rel="noopener noreferrer">Documentation</a></div>
+    <p class="pd-lead">${escapeHtml(preset.description)}</p>
+    <div class="pd-grid"><div class="pd-col">
+      <section class="panel pd-how"><h3>How connecting works</h3><ol>
+        <li>Create an API key in your ${escapeHtml(preset.name)} account (see the documentation).</li>
+        <li>Paste it below and press Connect. The key is stored encrypted and is never shown again.</li>
+        <li>The platform checks the key and lists the models it can use. It does not run any model while checking.</li>
+        <li>If the check passes, the provider is turned on. If it fails, nothing is turned on.</li>
+        <li>Models stay off until you turn them on. Paid models are never offered.</li></ol></section>
+      ${policy ? `<p class="pc-policy">Connecting providers is turned off in the platform settings. <button type="button" class="primary-button" id="pd-allow">Turn on</button></p>` : ""}
+      <form class="panel pd-form" id="pd-form"><h3>${saved ? "Replace the API key" : "API key"}</h3>
+        <input type="password" name="apiKey" autocomplete="off" spellcheck="false" placeholder="Paste your ${escapeHtml(preset.name)} API key" aria-label="${escapeHtml(preset.name)} API key" required/>
+        <button class="primary-button" type="submit">Connect</button><p class="pd-msg" id="pd-msg" role="status"></p></form>
+      <section class="panel pd-models"><div class="pd-models-head"><h3>Models</h3><button class="text-button hidden" id="pd-refresh" type="button">Refresh</button></div><div id="pd-model-list"></div></section>
+    </div><aside class="pd-col"><section class="panel pd-usage"><h3>Usage per model</h3><div id="pd-usage"></div></section></aside></div>`;
+  const msg = section.querySelector("#pd-msg");
+  const status = section.querySelector("#pd-status");
+  const list = section.querySelector("#pd-model-list");
+  const usage = section.querySelector("#pd-usage");
+  const refresh = section.querySelector("#pd-refresh");
+  const isFree = (m) => ["VERIFIED_FREE", "VERIFIED_LIMITED"].includes(m.freeTierStatus) || ["FREE", "FREE_LIMITED"].includes(m.billingMode);
+  const isPaid = (m) => m.freeTierStatus === "PAID" || m.billingMode === "PAY_PER_TOKEN";
+  const row = (m) => `<li><strong>${escapeHtml(m.displayName || m.modelId)}</strong><small>${escapeHtml(m.modelId)}${m.contextWindow ? ` · ${escapeHtml(m.contextWindow)} tokens` : ""}</small>${m.enabled ? `<span class="pv-status ok"><i></i>On</span>` : `<button type="button" class="text-button" data-enable="${escapeHtml(m.modelId)}">Verify and enable</button>`}</li>`;
+  const loadModels = async (provider, connected) => {
+    refresh.classList.toggle("hidden", !connected);
+    if (!connected) {
+      list.innerHTML = `<p class="pd-empty">Models appear here after a key passes the check.</p>`;
+      usage.innerHTML = `<p class="pd-empty">Connect a key to see usage for its models.</p>`;
+      return;
+    }
+    list.textContent = "Loading…";
+    try {
+      const { items } = await apiRequest(`/api/v1/providers/${encodeURIComponent(provider.id)}/models`);
+      const free = items.filter(isFree), paid = items.filter(isPaid), unknown = items.filter((m) => !isFree(m) && !isPaid(m));
+      const group = (title, models) => models.length ? `<details class="pd-dropdown"><summary>${escapeHtml(title)} <b>${models.length}</b></summary><ul class="pd-model-grid">${models.map(row).join("")}</ul></details>` : "";
+      list.innerHTML = (group("Free models", free) + group("Pricing not verified", unknown)) || `<p class="pd-empty">No free models found for this key.</p>`;
+      if (paid.length) list.insertAdjacentHTML("beforeend", `<p class="pd-note">${paid.length} paid models are hidden and blocked by the free-only policy.</p>`);
+      list.querySelectorAll("[data-enable]").forEach((b) => b.addEventListener("click", async () => { const { openEnableDialog } = await import("../model-enable.js"); openEnableDialog(provider, items.find((m) => m.modelId === b.dataset.enable), () => loadModels(provider, true)); }));
+      const shown = [...free, ...unknown];
+      usage.innerHTML = `<p class="pd-empty">Usage is recorded when requests run through the gateway. None recorded yet, and ${escapeHtml(preset.name)} does not report usage through its API.</p>
+        <details class="pd-dropdown"><summary>Limits per model <b>${shown.length}</b></summary><ul class="pd-usage-list">${shown.map((m) => `<li><strong>${escapeHtml(m.displayName || m.modelId)}</strong><small>Requests: 0 · Limit: ${Object.keys(m.rateLimits || {}).length ? escapeHtml(JSON.stringify(m.rateLimits)) : "not published"}</small></li>`).join("")}</ul></details>`;
+    } catch (error) { list.innerHTML = `<p class="error-state">${escapeHtml(error.message)}</p>`; }
+  };
+  await loadModels(saved, ok);
+  section.querySelector("#pd-allow")?.addEventListener("click", async (e) => {
+    try { await apiRequest("/api/v1/platform/model-policies", { method: "PUT", body: { ...policy, customProvidersEnabled: true } }); e.target.closest(".pc-policy").remove(); showToast("Provider connections turned on"); }
+    catch (error) { showToast(error.message); }
+  });
+  refresh.addEventListener("click", async () => {
+    try { await apiRequest(`/api/v1/providers/${encodeURIComponent(saved.id)}/test-connection`, { method: "POST", body: {} }); } catch (error) { showToast(error.message); }
+    await loadModels(saved, true);
+  });
+  section.querySelector("#pd-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const input = event.currentTarget.elements.apiKey;
+    const button = event.currentTarget.querySelector("button");
+    const apiKey = input.value.trim();
+    if (!apiKey) return;
+    button.disabled = true; msg.className = "pd-msg warn";
+    try {
+      const result = await connectProvider(preset, apiKey, (step) => { msg.textContent = step; });
+      input.value = "";
+      saved = result.provider;
+      if (result.ok) { status.className = "pv-status ok"; status.querySelector("b").textContent = "Connected"; msg.className = "pd-msg ok"; msg.textContent = "Key verified."; await loadModels(saved, true); }
+      else { status.className = "pv-status off"; status.querySelector("b").textContent = "Not connected"; msg.className = "pd-msg bad"; msg.textContent = `The key did not pass the check: ${result.error}`; await loadModels(saved, false); }
+    } catch (error) { msg.className = "pd-msg bad"; msg.textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+}

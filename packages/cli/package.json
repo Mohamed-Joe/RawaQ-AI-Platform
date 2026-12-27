@@ -1,19 +1,20 @@
 {
-  "name": "free-online-ai-platform",
-  "version": "0.1.0",
-  "description": "Install, run, update and manage Free Online AI Platform (API + web console) with one npm package",
+  "name": "rawaq-ai",
+  "version": "0.1.2",
+  "description": "RawaQ AI: free-model AI platform. One npm package with the rawaq command, API and web console for Linux, macOS and Windows",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "bin": {
-    "free-ai": "./bin/free-ai.js"
+    "rawaq": "bin/rawaq.js"
   },
   "files": [
     "bin/",
     "lib/",
     "app/",
+    "installers/",
     "prisma/",
     "README.md",
     "LICENSE",
@@ -21,19 +22,19 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/Mohamed-Joe/free-online-ai-platform.git",
+    "url": "https://github.com/Mohamed-Joe/RawaQ-AI-Platform.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/Mohamed-Joe/free-online-ai-platform#readme",
+  "homepage": "https://softwaredeveloperai.cloud",
   "bugs": {
-    "url": "https://github.com/Mohamed-Joe/free-online-ai-platform/issues"
+    "url": "https://github.com/Mohamed-Joe/RawaQ-AI-Platform/issues"
   },
   "publishConfig": {
     "access": "public"
   },
   "keywords": [
-    "free-online-ai-platform",
-    "free-ai",
+    "rawaq-ai",
+    "rawaq",
     "ai-platform",
     "ai-cli",
     "self-hosted",
@@ -41,11 +42,15 @@
     "coding-agents"
   ],
   "scripts": {
-    "check": "node --check bin/free-ai.js && node --check lib/core.js && node --check lib/db.js && node --check lib/supervisor.js && node --check lib/commands.js",
+    "check": "node --check bin/rawaq.js && node --check lib/core.js && node --check lib/db.js && node --check lib/supervisor.js && node --check lib/commands.js && node --check lib/remote.js && node --check lib/chat.js && node --check lib/ui.js && node --check lib/tools.js",
     "build": "node scripts/build-app.mjs",
-    "prepack": "node scripts/build-app.mjs"
+    "prepack": "node scripts/build-app.mjs",
+    "postinstall": "node bin/rawaq.js about || true"
   },
-  "author": "Mr. Joe",
+  "author": {
+    "name": "Mr. Joe",
+    "url": "https://github.com/Mohamed-Joe"
+  },
   "dependencies": {
     "@prisma/client": "6.19.3",
     "prisma": "6.19.3"

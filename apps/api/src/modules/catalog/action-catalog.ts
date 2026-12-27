@@ -34,7 +34,6 @@ export const ACTIONS: readonly ActionDefinition[] = Object.freeze([
   a("git.push", "EXTERNAL", "Push commits to a remote"),
   a("repo.open_pr", "EXTERNAL", "Open a pull request"),
   a("network.request", "EXTERNAL", "Call an external network endpoint"),
-  a("provider.paid_call", "EXTERNAL", "Spend money on a paid model call"),
   a("message.send", "EXTERNAL", "Send a message to another person or system"),
   a("infra.provision", "EXTERNAL", "Provision infrastructure resources"),
   a("file.delete", "IRREVERSIBLE", "Delete files"),

@@ -1,6 +1,6 @@
 {
-  "name": "Free Online AI Platform",
-  "short_name": "Free AI",
+  "name": "RawaQ AI",
+  "short_name": "RawaQ AI",
   "description": "A secure workspace for AI projects, models, agents, and workflows.",
   "start_url": "/",
   "display": "standalone",
@@ -8,7 +8,7 @@
   "theme_color": "#10141d",
   "icons": [
     {
-      "src": "/assets/free-ai-platform-app-icon.svg",
+      "src": "/assets/rawaq-ai-app-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

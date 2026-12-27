@@ -5,10 +5,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 
-export const PACKAGE_NAME = "free-online-ai-platform";
-export const APP_NAME = "Free Online AI Platform";
+export const PACKAGE_NAME = "rawaq-ai";
+export const APP_NAME = "RawaQ AI";
 export const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-export const CLI_ENTRY = join(PKG_ROOT, "bin", "free-ai.js");
+export const CLI_ENTRY = join(PKG_ROOT, "bin", "rawaq.js");
 export const APP_DIR = join(PKG_ROOT, "app");
 export const SCHEMA_PATH = join(PKG_ROOT, "prisma", "schema.prisma");
 export const VERSION = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")).version;
@@ -18,10 +18,10 @@ export class CliError extends Error {
 }
 
 export function dataDir() {
-  if (process.env.FREE_AI_HOME) return resolve(process.env.FREE_AI_HOME);
-  if (process.platform === "win32") return join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "FreeAI");
-  if (process.platform === "darwin") return join(homedir(), "Library", "Application Support", "FreeAI");
-  return join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "free-ai");
+  if (process.env.RAWAQ_HOME) return resolve(process.env.RAWAQ_HOME);
+  if (process.platform === "win32") return join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "RawaQ");
+  if (process.platform === "darwin") return join(homedir(), "Library", "Application Support", "RawaQ");
+  return join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "rawaq");
 }
 
 export function paths() {
@@ -34,7 +34,8 @@ export function paths() {
     backups: join(root, "backups"),
     pid: join(root, "state", "supervisor.json"),
     stop: join(root, "state", "stop-request"),
-    rollback: join(root, "state", "rollback.json")
+    rollback: join(root, "state", "rollback.json"),
+    localOwner: join(root, "state", "local-owner.json")
   };
 }
 
@@ -54,10 +55,10 @@ export const DEFAULTS = {
   SECRETS_KEY_VERSION: "v1"
 };
 
-// Keys the user may change with `free-ai config set`. Secrets that would break
+// Keys the user may change with `rawaq config set`. Secrets that would break
 // stored data if changed (SECRETS_MASTER_KEY) are deliberately not editable.
-export const EDITABLE_KEYS = ["API_HOST", "API_PORT", "WEB_HOST", "WEB_PORT", "WEB_ORIGIN", "API_BASE_URL", "DATABASE_URL", "BACKUP_DATABASE_URL", "LOG_LEVEL"];
-export const SECRET_KEYS = ["DATABASE_URL", "BACKUP_DATABASE_URL", "BOOTSTRAP_TOKEN", "SECRETS_MASTER_KEY"];
+export const EDITABLE_KEYS = ["API_HOST", "API_PORT", "WEB_HOST", "WEB_PORT", "WEB_ORIGIN", "API_BASE_URL", "DATABASE_URL", "BACKUP_DATABASE_URL", "LOG_LEVEL", "HF_OAUTH_CLIENT_ID"];
+export const SECRET_KEYS = ["DATABASE_URL", "BACKUP_DATABASE_URL", "BOOTSTRAP_TOKEN", "LOCAL_ADMIN_TOKEN", "SECRETS_MASTER_KEY"];
 
 export function parseEnv(text) {
   const values = {};
@@ -79,7 +80,7 @@ export async function readConfig() {
 
 export async function writeConfig(values) {
   const p = await ensureDirs();
-  const body = "# Free Online AI Platform configuration. Contains secrets: keep private.\n" +
+  const body = "# RawaQ AI configuration. Contains secrets: keep private.\n" +
     Object.entries(values).map(([key, value]) => `${key}=${value}`).join("\n") + "\n";
   const temporary = `${p.config}.${process.pid}.tmp`;
   await writeFile(temporary, body, { mode: 0o600 });
@@ -90,6 +91,7 @@ export async function writeConfig(values) {
 export function newConfig(overrides = {}) {
   const values = { ...DEFAULTS, ...overrides };
   values.BOOTSTRAP_TOKEN ||= randomBytes(32).toString("hex");
+  values.LOCAL_ADMIN_TOKEN ||= randomBytes(32).toString("hex");
   values.SECRETS_MASTER_KEY ||= randomBytes(32).toString("base64");
   values.WEB_ORIGIN ||= `http://${values.WEB_HOST}:${values.WEB_PORT}`;
   values.API_BASE_URL ||= `http://${values.API_HOST}:${values.API_PORT}`;
@@ -98,7 +100,7 @@ export function newConfig(overrides = {}) {
 
 export async function requireConfig() {
   const config = await readConfig();
-  if (!config) throw new CliError("Not installed. Run 'free-ai install' first.", 2);
+  if (!config) throw new CliError("Not installed. Run 'rawaq install' first.", 2);
   return { ...DEFAULTS, ...config };
 }
 
@@ -120,7 +122,7 @@ export function requireNode() {
 
 export function requireBundledApp() {
   if (!existsSync(join(APP_DIR, "api.cjs")) || !existsSync(join(APP_DIR, "web", "server.mjs")) || !existsSync(SCHEMA_PATH)) {
-    throw new CliError("Application files are missing from this package. Reinstall with 'npm install -g free-online-ai-platform' (from a source checkout run 'pnpm cli:build').", 2);
+    throw new CliError("Application files are missing from this package. Reinstall with 'npm install -g rawaq-ai' (from a source checkout run 'pnpm cli:build').", 2);
   }
 }
 

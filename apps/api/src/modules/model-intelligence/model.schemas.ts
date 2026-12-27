@@ -35,17 +35,15 @@ export const ModelSelectionRequestSchema = z.object({
   minimumOutputTokens: z.number().int().positive().default(1),
   preferReasoning: z.boolean().default(false),
   requireFree: z.boolean().default(true),
-  tier: z.enum(["FREE", "PAID"]).default("FREE"),
   excludedModels: z.array(z.string()).default([]),
-  routeMode: z.enum(["BALANCED", "BEST_QUALITY", "BEST_SPEED", "LOWEST_COST"]).default("BALANCED"),
+  routeMode: z.enum(["BALANCED", "BEST_QUALITY", "BEST_SPEED"]).default("BALANCED"),
   providerKey: z.string().min(1).optional(),
   modelKey: z.string().min(1).max(160).optional(),
   weights: z.object({
-    quality: z.number().min(0).max(1).default(0.4),
-    reliability: z.number().min(0).max(1).default(0.3),
+    quality: z.number().min(0).max(1).default(0.45),
+    reliability: z.number().min(0).max(1).default(0.35),
     latency: z.number().min(0).max(1).default(0.2),
-    cost: z.number().min(0).max(1).default(0.1),
-  }).default({ quality: 0.4, reliability: 0.3, latency: 0.2, cost: 0.1 }),
+  }).default({ quality: 0.45, reliability: 0.35, latency: 0.2 }),
   requirePrivacyApproved: z.boolean().default(true),
 }).strict();
 

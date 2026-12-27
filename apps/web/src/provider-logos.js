@@ -2,6 +2,9 @@
 // Names and logos are trademarks of their respective owners and appear only to identify compatible services.
 // Keys are lower-case provider names with parentheses and non-alphanumerics removed.
 export const providerLogos = Object.freeze({
+ "aihubmix": "/assets/providers/aihubmix.svg",
+ "nousportal": "/assets/providers/nousresearch.svg",
+ "vercelaigateway": "/assets/providers/vercel.svg",
  "openrouter": "/assets/providers/openrouter-color.svg",
  "groq": "/assets/providers/groq.svg",
  "deepseek": "/assets/providers/deepseek-color.svg",

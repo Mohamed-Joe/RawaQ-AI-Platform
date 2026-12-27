@@ -9,9 +9,8 @@ import type {
 } from "./provider.types";
 import { ProviderAdapterRegistry } from "./provider-adapter.registry";
 import { isLocalAggregatorProviderKey } from "./provider-ecosystem.schemas";
-import { actualCostUsd, isQuotaLimited, modelTier, parseQuotaPolicy, worstCaseCostUsd } from "./model-tier";
+import { isQuotaLimited, modelTier, parseQuotaPolicy } from "./model-tier";
 import { DenyFreeQuotaGuard, type FreeQuotaGuard } from "./free-quota.guard";
-import { DenyPaidSpendGuard, type PaidSpendGuard } from "./paid-spend.guard";
 
 export interface GatewayUsageRecorder {
   record(input: {
@@ -27,9 +26,6 @@ export interface GatewayUsageRecorder {
     usage?: ProviderExecutionResult["usage"];
     routing?: ProviderExecutionResult["routing"];
     errorCode?: string;
-    tier?: "FREE" | "PAID";
-    costUsd?: number;
-    costEstimated?: boolean;
   }): Promise<void>;
 }
 
@@ -54,7 +50,6 @@ export class UnifiedGatewayService {
     private readonly credentials: CredentialResolver,
     private readonly usage: GatewayUsageRecorder,
     private readonly costPolicy: ProviderCostPolicy = new FreeOnlyProviderPolicy(),
-    private readonly spendGuard: PaidSpendGuard = new DenyPaidSpendGuard(),
     private readonly quotaGuard: FreeQuotaGuard = new DenyFreeQuotaGuard(),
   ) {}
 
@@ -80,11 +75,8 @@ export class UnifiedGatewayService {
     if (isLocalAggregatorProviderKey(provider.key) && model.billingMode === "SELF_HOSTED") {
       throw new Error("AGGREGATOR_UPSTREAM_MODEL_CANNOT_BE_SELF_HOSTED");
     }
-    // Two strictly separated sections. A request names its tier and a model of the
-    // other tier is never used, so there is no silent free-to-paid fallback.
-    const tier = modelTier(model);
-    if (tier === "BLOCKED") throw new Error(input.tier === "FREE" ? "MODEL_BLOCKED_BY_FREE_ONLY_POLICY" : "MODEL_NOT_ELIGIBLE_FOR_PAID_TIER");
-    if (tier !== input.tier) throw new Error("MODEL_TIER_MISMATCH");
+    // Free models only. A model that is paid, or not proven free, is never called.
+    if (modelTier(model) === "BLOCKED") throw new Error("MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
     const requiredCapability: Record<string, string[]> = {
       CHAT: ["TEXT_GENERATION"],
       STRUCTURED: ["STRUCTURED_OUTPUT"],
@@ -105,21 +97,14 @@ export class UnifiedGatewayService {
       throw new Error("MODEL_OUTPUT_LIMIT_EXCEEDED");
     }
 
-    let paidPrices: { inputPricePerMillion: number; outputPricePerMillion: number } | undefined;
-    let worstCase = 0;
-    if (tier === "PAID") {
-      if (model.inputPricePerMillion === null || model.outputPricePerMillion === null) throw new Error("PAID_MODEL_PRICING_REQUIRED");
-      const maxOutput = typeof outputLimit === "number" ? outputLimit : model.maxOutputTokens;
-      if (maxOutput === null || maxOutput === undefined) throw new Error("PAID_MAX_OUTPUT_REQUIRED");
-      paidPrices = { inputPricePerMillion: model.inputPricePerMillion, outputPricePerMillion: model.outputPricePerMillion };
-      worstCase = worstCaseCostUsd({ promptCharacters: promptCharacters(input), maxOutputTokens: maxOutput, ...paidPrices });
-    }
-
     // A free offer with a documented limit runs only under an enforced, valid quota policy.
     const quotaPolicy = isQuotaLimited(model) ? parseQuotaPolicy(model.rateLimits) : null;
     if (isQuotaLimited(model) && !quotaPolicy) throw new Error("MODEL_QUOTA_POLICY_REQUIRED");
 
     const credential = await this.credentials.resolve(provider.secretReference, scope);
+
+    // Before a chat model is chosen, prove it answers and is free for this key (cached, so the probe costs one call per window).
+    if (input.operation === "CHAT") await this.probeModel({ provider, model, adapter, credential, quotaPolicy, modelKey: input.modelKey }, scope);
 
     const request: ProviderExecutionRequest = {
       model: input.modelKey,
@@ -148,18 +133,57 @@ export class UnifiedGatewayService {
             (typeof outputLimit === "number" ? outputLimit : model.maxOutputTokens ?? 4096),
         })
       : undefined;
-    let releaseSpend: (() => void) | undefined;
-    try {
-      releaseSpend = tier === "PAID" ? await this.spendGuard.reserve(scope, worstCase) : undefined;
-    } catch (error) {
-      releaseQuota?.();
-      throw error;
-    }
-    const release = () => { releaseSpend?.(); releaseQuota?.(); };
-    return { input, provider, model, adapter, tier, paidPrices, worstCase, request, credential, release, started };
+    const release = () => { releaseQuota?.(); };
+    return { input, provider, model, adapter, request, credential, release, started };
   }
 
-  private recordFailure(p: { input: { requestId: string; modelKey: string; operation: string }; provider: { id: string; key: string }; tier: "FREE" | "PAID"; started: number }, scope: ProviderRequestScope, errorCode: string) {
+  private readonly probes = new Map<string, { ok: boolean; at: number; code?: string }>();
+
+  /**
+   * Live check of one model: it must accept a tiny request and return an answer without asking for payment.
+   * A model that fails is skipped (so routing can fall back); one that asks for payment is excluded for good.
+   */
+  private async probeModel(
+    p: { provider: { id: string; key: string; timeoutMs: number }; model: { id: string }; adapter: { execute: (r: ProviderExecutionRequest, c: string) => Promise<ProviderExecutionResult> }; credential: string; quotaPolicy: ReturnType<typeof parseQuotaPolicy> | null; modelKey: string },
+    scope: ProviderRequestScope,
+  ) {
+    const modelKey = p.modelKey;
+    const key = `${p.provider.id}:${p.model.id}`;
+    const cached = this.probes.get(key);
+    if (cached && Date.now() - cached.at < (cached.ok ? 30 * 60_000 : 2 * 60_000)) {
+      if (!cached.ok) throw new Error(cached.code ?? "MODEL_PROBE_FAILED");
+      return;
+    }
+    const releaseQuota = p.quotaPolicy
+      ? await this.quotaGuard.reserve(scope, { providerId: p.provider.id, modelRowId: p.model.id, policy: p.quotaPolicy, estimatedTokens: 32 })
+      : undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(p.provider.timeoutMs, 20_000));
+    try {
+      const result = await p.adapter.execute({
+        model: modelKey, operation: "CHAT", messages: [{ role: "user", content: "ping" }],
+        parameters: { max_tokens: 16 }, requestId: `probe-${p.model.id}-${Date.now()}`, signal: controller.signal,
+      } as ProviderExecutionRequest, p.credential);
+      if (result.output === undefined || result.output === null) throw new Error("MODEL_PROBE_EMPTY_RESPONSE");
+      this.probes.set(key, { ok: true, at: Date.now() });
+    } catch (error) {
+      const code = controller.signal.aborted ? "PROVIDER_TIMEOUT" : error instanceof Error ? error.message : "MODEL_PROBE_FAILED";
+      if (code === "PROVIDER_PAYMENT_REQUIRED") {
+        await this.providers.excludePaidModel(p.provider.id, p.model.id, scope);
+        this.probes.set(key, { ok: false, at: Date.now(), code: "MODEL_BLOCKED_BY_FREE_ONLY_POLICY" });
+        throw new Error("MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
+      }
+      this.probes.set(key, { ok: false, at: Date.now(), code });
+      throw new Error(code);
+    } finally { clearTimeout(timer); releaseQuota?.(); }
+  }
+
+  /** A provider asking for payment proves the model is not free for this key: stop using it. */
+  private async excludeIfPaid(p: { provider: { id: string }; model: { id: string } }, scope: ProviderRequestScope, errorCode: string) {
+    if (errorCode === "PROVIDER_PAYMENT_REQUIRED") await this.providers.excludePaidModel(p.provider.id, p.model.id, scope);
+  }
+
+  private recordFailure(p: { input: { requestId: string; modelKey: string; operation: string }; provider: { id: string; key: string }; started: number }, scope: ProviderRequestScope, errorCode: string) {
     return this.usage.record({
       scope,
       requestId: p.input.requestId,
@@ -170,14 +194,13 @@ export class UnifiedGatewayService {
       ...(scope.taskId ? { taskId: scope.taskId } : {}),
       success: false,
       durationMs: Date.now() - p.started,
-      tier: p.tier,
       errorCode,
     });
   }
 
   async execute(raw: unknown, scope: ProviderRequestScope, externalSignal?: AbortSignal): Promise<ProviderExecutionResult> {
     const prepared = await this.prepare(raw, scope);
-    const { input, provider, adapter, tier, paidPrices, worstCase, request, credential, release, started } = prepared;
+    const { input, provider, adapter, request, credential, release, started } = prepared;
     const controller = new AbortController();
     const abortFromCaller = () => controller.abort();
     if (externalSignal?.aborted) controller.abort();
@@ -206,19 +229,17 @@ export class UnifiedGatewayService {
           ...(scope.taskId ? { taskId: scope.taskId } : {}),
           success: false,
           durationMs: Date.now() - started,
-          tier,
           errorCode: normalizedError instanceof Error
             ? normalizedError.message
             : "UNKNOWN_ERROR",
         });
+        await this.excludeIfPaid(prepared, scope, normalizedError instanceof Error ? normalizedError.message : "");
       } finally { release(); }
       throw normalizedError;
     } finally {
       clearTimeout(timeout);
       externalSignal?.removeEventListener("abort", abortFromCaller);
     }
-    // Paid calls are metered: actual cost from provider-reported tokens, else the worst case.
-    const exactCost = paidPrices ? actualCostUsd(result.usage, paidPrices) : null;
     try {
       await this.usage.record({
         scope,
@@ -230,8 +251,6 @@ export class UnifiedGatewayService {
         ...(scope.taskId ? { taskId: scope.taskId } : {}),
         success: true,
         durationMs: Date.now() - started,
-        tier,
-        ...(paidPrices ? { costUsd: exactCost ?? worstCase, costEstimated: exactCost === null } : {}),
         ...(result.usage ? { usage: result.usage } : {}),
         ...(result.routing ? { routing: result.routing } : {}),
       });
@@ -246,7 +265,7 @@ export class UnifiedGatewayService {
    */
   async stream(raw: unknown, scope: ProviderRequestScope, externalSignal?: AbortSignal): Promise<AsyncIterable<ProviderStreamEvent> & { close(): Promise<void> }> {
     const prepared = await this.prepare(raw, scope);
-    const { input, provider, adapter, tier, paidPrices, worstCase, request, credential, release, started } = prepared;
+    const { input, provider, adapter, request, credential, release, started } = prepared;
     const controller = new AbortController();
     const abortFromCaller = () => controller.abort();
     if (externalSignal?.aborted) controller.abort();
@@ -268,24 +287,23 @@ export class UnifiedGatewayService {
         : emulatedStream(await adapter.execute({ ...request, signal: controller.signal }, credential));
     } catch (error) {
       const normalized = normalize(error);
-      try { await this.recordFailure(prepared, scope, normalized.message); } finally { cleanup(); release(); }
+      try { await this.recordFailure(prepared, scope, normalized.message); await this.excludeIfPaid(prepared, scope, normalized.message); } finally { cleanup(); release(); }
       throw normalized;
     }
     let usage: ProviderExecutionResult["usage"];
     let ended = false;
+    const excludeIfPaid = (errorCode: string) => this.excludeIfPaid(prepared, scope, errorCode);
     const finish = async (errorCode?: string) => {
       if (ended) return;
       ended = true;
       try {
-        if (errorCode) await this.recordFailure(prepared, scope, errorCode);
+        if (errorCode) { await this.recordFailure(prepared, scope, errorCode); await excludeIfPaid(errorCode); }
         else {
-          const exactCost = paidPrices ? actualCostUsd(usage, paidPrices) : null;
           await this.usage.record({
             scope, requestId: input.requestId, providerId: provider.id, providerKey: provider.key,
             modelKey: input.modelKey, operation: input.operation,
             ...(scope.taskId ? { taskId: scope.taskId } : {}),
-            success: true, durationMs: Date.now() - started, tier,
-            ...(paidPrices ? { costUsd: exactCost ?? worstCase, costEstimated: exactCost === null } : {}),
+            success: true, durationMs: Date.now() - started,
             ...(usage ? { usage } : {}),
           });
         }

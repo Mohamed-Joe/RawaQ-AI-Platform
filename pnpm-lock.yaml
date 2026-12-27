@@ -34,19 +34,19 @@ importers:
 
   apps/api:
     dependencies:
-      '@free-ai/contracts':
+      '@rawaq/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@free-ai/shared':
+      '@rawaq/shared':
         specifier: workspace:*
         version: link:../../packages/shared
 
   apps/web:
     dependencies:
-      '@free-ai/contracts':
+      '@rawaq/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@free-ai/shared':
+      '@rawaq/shared':
         specifier: workspace:*
         version: link:../../packages/shared
 
@@ -65,16 +65,16 @@ importers:
 
   packages/shared:
     dependencies:
-      '@free-ai/contracts':
+      '@rawaq/contracts':
         specifier: workspace:*
         version: link:../contracts
 
   services/ai-runtime:
     dependencies:
-      '@free-ai/contracts':
+      '@rawaq/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@free-ai/shared':
+      '@rawaq/shared':
         specifier: workspace:*
         version: link:../../packages/shared
 

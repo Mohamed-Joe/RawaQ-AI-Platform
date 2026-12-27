@@ -18,7 +18,7 @@ export function readCookie(request: IncomingMessage, name: string): string | und
 }
 
 export async function authenticateRequest(request: IncomingMessage) {
-  const cookie = readCookie(request, "freeai_session");
+  const cookie = readCookie(request, "rawaq_session");
   if (cookie) {
     const separator = cookie.indexOf(".");
     const tenantId = separator > 0 ? cookie.slice(0, separator) : "";

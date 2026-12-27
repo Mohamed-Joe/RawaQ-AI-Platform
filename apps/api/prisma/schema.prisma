@@ -18,13 +18,10 @@ model PlatformSetupState {
 model GlobalModelPolicy {
   id                       Int      @id @default(1)
   freeModelsEnabled       Boolean  @default(false) @map("free_models_enabled")
-  paidModelsEnabled       Boolean  @default(false) @map("paid_models_enabled")
   localModelsEnabled      Boolean  @default(false) @map("local_models_enabled")
   customProvidersEnabled Boolean  @default(false) @map("custom_providers_enabled")
   automaticDiscovery     Boolean  @default(false) @map("automatic_discovery")
   automaticRefresh       Boolean  @default(false) @map("automatic_refresh")
-  paidSpendingAuthorized Boolean  @default(false) @map("paid_spending_authorized")
-  monthlyCostLimit       Decimal? @db.Decimal(14, 2) @map("monthly_cost_limit")
   updatedByUserId        String?  @db.Uuid @map("updated_by_user_id")
   updatedAt              DateTime @updatedAt @map("updated_at")
 
@@ -934,8 +931,6 @@ model ProviderModel {
   features Json @default("{}")
   billingMode String @default("UNKNOWN")
   freeTierStatus String @default("UNKNOWN")
-  inputPricePerMillion Decimal? @db.Decimal(14, 6)
-  outputPricePerMillion Decimal? @db.Decimal(14, 6)
   rateLimits Json @default("{}")
   lifecycle String @default("UNKNOWN")
   availability String @default("UNKNOWN")
@@ -992,7 +987,6 @@ model ProviderUsage {
   status String
   inputTokens Int?
   outputTokens Int?
-  cost Decimal? @db.Decimal(14, 8)
   durationMs Int
   errorCode String?
   metadata Json @default("{}")
