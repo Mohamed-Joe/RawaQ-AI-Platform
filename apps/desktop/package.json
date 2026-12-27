@@ -28,7 +28,7 @@
     "dist:linux": "electron-builder --linux AppImage deb rpm --x64 --publish never"
   },
   "dependencies": {
-    "electron": "45.6.0",
+    "electron": "45.8.2",
     "rawaq-ai": "^0.1.0"
   },
   "devDependencies": {
