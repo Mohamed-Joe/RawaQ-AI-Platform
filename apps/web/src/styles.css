@@ -516,16 +516,7 @@ html[data-theme=light] .topbar #theme-toggle{color:var(--ic5)}
 @media(min-width:1181px){.topbar #menu-toggle{display:none}}
 .site-link{color:var(--ic4);text-decoration:none}.site-link:hover{text-decoration:underline}
 
-/* Connect-by-key provider cards */
-.provider-cards-wrap{margin-bottom:18px}
-.pc-search{width:100%;max-width:360px;margin:8px 0 14px}
-.provider-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-.pc-card{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:12px;background:var(--panel,transparent)}
-.pc-card header{display:flex;align-items:center;gap:10px}
-.pc-card header strong{overflow-wrap:anywhere}
-.pc-state{font-size:.82rem;overflow-wrap:anywhere}
-.pc-state.idle{opacity:.65}.pc-state.ok{color:var(--green,#5fe3b0)}.pc-state.warn{color:var(--accent,#f5b50a)}.pc-state.bad{color:#ff7a7a}
-.pc-card .primary-button{margin-top:auto}
+/* Model policy bar */
 .pc-policy{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--accent,#f5b50a);border-radius:10px}
 
 /* Provider cards and provider pages */
