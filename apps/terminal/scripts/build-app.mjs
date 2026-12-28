@@ -27,4 +27,4 @@ for (const entry of ["index.html", "src", "assets", "manifest.webmanifest", "ser
 await mkdir(join(cli, "prisma"), { recursive: true });
 await cp(join(repo, "apps/api/prisma/schema.prisma"), join(cli, "prisma/schema.prisma"));
 await cp(join(repo, "apps/api/prisma/migrations"), join(cli, "prisma/migrations"), { recursive: true });
-process.stdout.write("CLI application payload built in packages/cli/app and packages/cli/prisma\n");
+process.stdout.write("CLI application payload built in apps/terminal/app and apps/terminal/prisma\n");

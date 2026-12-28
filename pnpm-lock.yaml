@@ -50,7 +50,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
 
-  packages/cli:
+  apps/terminal:
     dependencies:
       '@prisma/client':
         specifier: 6.19.3

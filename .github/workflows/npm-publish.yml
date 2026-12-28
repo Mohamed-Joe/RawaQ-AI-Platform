@@ -41,16 +41,16 @@ jobs:
       - name: Verify CLI version matches release tag
         shell: bash
         run: |
-          VERSION="$(node -p "require('./packages/cli/package.json').version")"
+          VERSION="$(node -p "require('./apps/terminal/package.json').version")"
           WORKSPACE_VERSION="$(node -p "require('./package.json').version")"
           TAG="${GITHUB_REF_NAME#v}"
           [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$VERSION" = "$TAG"
           test "$WORKSPACE_VERSION" = "$TAG"
-          (cd packages/cli && npm pack --dry-run --ignore-scripts)
+          (cd apps/terminal && npm pack --dry-run --ignore-scripts)
       - name: Verify npm package exists and compare stable version integrity
         id: registry
-        working-directory: packages/cli
+        working-directory: apps/terminal
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -74,5 +74,5 @@ jobs:
           fi
       - name: Publish new version with npm Trusted Publishing and provenance
         if: steps.registry.outputs.publish == 'true'
-        working-directory: packages/cli
+        working-directory: apps/terminal
         run: npm publish --access public --ignore-scripts

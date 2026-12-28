@@ -2,14 +2,16 @@
 
 Install, run, update and manage [RawaQ AI](https://softwaredeveloperai.cloud) from npm. One package contains the API, the web console, database migrations and the `rawaq` command.
 
+This package is not on npm. Build it from a source checkout, then install the file:
+
 ```bash
-npm install --global rawaq-ai
-rawaq install --admin-database-url "postgresql://admin:PASSWORD@127.0.0.1:5432/rawaq_ai_platform"
+pnpm install --frozen-lockfile && pnpm prisma:generate
+cd apps/terminal && npm pack
+npm install --global ./rawaq-ai-0.1.3.tgz
 rawaq start
-rawaq url
 ```
 
-Requirements: Node.js 22+, npm and a PostgreSQL server you control (Linux, macOS or Windows). The CLI never installs PostgreSQL, never downloads AI models and never drops your database.
+Requirements: Node.js 22+ with npm (Linux, macOS or Windows). `rawaq` sets up its own local PostgreSQL; `rawaq install --admin-database-url URL` uses a server you control instead. It never downloads AI models and never drops an external database.
 
 ## Commands
 
@@ -25,7 +27,7 @@ The administrator account is created for you on the first `rawaq start`; there i
 ## Behavior and limits
 
 - `start` launches a background supervisor that runs the API and web console and restarts either with exponential backoff if it crashes. It does not start at boot; use your OS service manager if you need that.
-- `update` checks npm, takes a verified PostgreSQL backup (needs `BACKUP_DATABASE_URL`, a role with `BYPASSRLS`), stops services, installs the new version, migrates and restarts. On failure it reinstalls the previous version and tells you how to restore the backup. Database migrations are forward-only.
+- `update` and `rollback` need published npm versions, so they do not work at present. `update` checks npm, takes a verified PostgreSQL backup (needs `BACKUP_DATABASE_URL`, a role with `BYPASSRLS`), stops services, installs the new version, migrates and restarts. On failure it reinstalls the previous version and tells you how to restore the backup. Database migrations are forward-only.
 - Configuration, provider keys and project data live in the per-user data directory (`RAWAQ_HOME` overrides it) and survive updates and `uninstall` unless you pass `--purge`.
 - The application refuses to run with a PostgreSQL superuser or `BYPASSRLS` role, because tenant isolation depends on row-level security.
 - The Linux execution Runtime (`services/ai-runtime`) is not managed by this CLI.

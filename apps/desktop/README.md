@@ -4,11 +4,10 @@ This is a native Electron desktop shell for the local RawaQ AI installation. It 
 
 ## Prerequisites
 
-- Node.js 22 or newer with npm. The first-run bootstrap installs the `rawaq-ai` CLI into an application-owned per-user npm prefix (`npm_config_prefix`; no system-wide installation).
-- A PostgreSQL server you control. **Known gap:** the CLI no longer provisions a database, so the desktop first-run flow cannot complete `rawaq install` on its own until a database-provisioning step is added to the shell. Until then, run `rawaq install --admin-database-url ...` once in a terminal, then use the desktop app to start and open the platform.
-- The `rawaq-ai` package must be published to npm; it is not yet.
+- Node.js 22 or newer with npm.
+- The `rawaq` command on this computer: a source checkout (found automatically) or a package built from `apps/terminal` (see the [root README](../../README.md)). The app's own first-run download of `rawaq-ai` does not work while the package is not on npm.
 
-Platform state lives in the CLI's per-user data directory (see the root README). The app discovers its URLs through `rawaq url` and `rawaq api-url` and only opens loopback addresses.
+The database is set up by the CLI. The app discovers its URLs through `rawaq url` and `rawaq api-url` and only opens loopback addresses.
 
 ## Development
 

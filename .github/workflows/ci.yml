@@ -44,11 +44,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           export RAWAQ_HOME="$RUNNER_TEMP/repair"
-          node packages/cli/bin/rawaq.js start --no-open
-          node packages/cli/bin/rawaq.js stop
+          node apps/terminal/bin/rawaq.js start --no-open
+          node apps/terminal/bin/rawaq.js stop
           rm -rf node_modules/.pnpm/@prisma+client*/node_modules/.prisma
-          node packages/cli/bin/rawaq.js start --no-open
-          node packages/cli/bin/rawaq.js stop
+          node apps/terminal/bin/rawaq.js start --no-open
+          node apps/terminal/bin/rawaq.js stop
       - name: Real install, start, restart, backup and restore
         run: pnpm --filter rawaq-ai test
 
@@ -87,7 +87,7 @@ jobs:
         run: |
           pnpm cli:check
           pnpm cli:build
-          (cd packages/cli && npm pack --dry-run --ignore-scripts)
+          (cd apps/terminal && npm pack --dry-run --ignore-scripts)
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level=high
 

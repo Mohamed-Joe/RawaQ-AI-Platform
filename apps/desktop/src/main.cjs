@@ -82,7 +82,7 @@ async function npmAvailable() {
 }
 
 async function findCli() {
-  const checkoutCli = path.resolve(__dirname, "..", "..", "..", "packages", "cli", "bin", "rawaq.js");
+  const checkoutCli = path.resolve(__dirname, "..", "..", "terminal", "bin", "rawaq.js");
   try { await access(checkoutCli); if (!process.env.RAWAQ_CLI_PATH) { cliCommand = checkoutCli; return checkoutCli; } } catch {}
   const userPrefix = path.join(app.getPath("userData"), "npm-global");
   const userCli = process.platform === "win32" ? path.join(userPrefix, "rawaq.cmd") : path.join(userPrefix, "bin", "rawaq");

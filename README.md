@@ -5,65 +5,80 @@
 <p align="center"><b>One self-hosted gateway for free AI models.</b><br>Connect your own provider keys, chat in the terminal or the web console, and run governed agents with your approval.</p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/rawaq-ai"><img src="https://img.shields.io/npm/v/rawaq-ai?label=rawaq-ai&logo=npm&color=cb3837" alt="npm version"></a>
-  <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0">
-  <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white" alt="Node.js 22+">
-  <img src="https://img.shields.io/badge/models-free%20by%20default-2ea44f" alt="Free models by default">
-  <img src="https://img.shields.io/badge/status-pre--release-orange" alt="Pre-release">
-</p>
-
-<p align="center">
-  <a href="https://softwaredeveloperai.cloud">Website</a> ·
   <a href="#install">Install</a> ·
-  <a href="#use-it">Use it</a> ·
+  <a href="#project-layout">Layout</a> ·
+  <a href="#the-three-applications">Applications</a> ·
+  <a href="#build-the-package">Packaging</a> ·
   <a href="#commands">Commands</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#status">Status</a>
+  <a href="#development">Development</a>
 </p>
 
 ## What it is
 
-RawaQ AI sits between your projects and AI providers. Every request goes through one gateway that picks an eligible model (free unless the request names the paid tier), checks that it answers, enforces its quota and records usage. Agents act only through roles, skills and approvals that you control.
+RawaQ AI sits between your projects and AI providers. Every request goes through one gateway that picks an eligible free model, checks that it answers, enforces its quota and records usage. There is no paid tier. Agents act only through roles, skills and approvals that you control; a workflow that needs approval pauses and resumes from the same step.
 
-- **Free by default, paid strictly separate.** Free requests never reach a paid model. The paid tier is off until the owner enables it, authorizes spending, sets a monthly limit and enters model prices; a request uses it only by naming it (`paid:provider/model` or `paid:auto`).
-- **Bring your own keys.** Paste a provider key in the web console and press Connect. The key is verified automatically and stored encrypted.
-- **Web console and terminal.** One package gives you the API, the console and the `rawaq` command.
-- **Governed agents.** Roles and skills are JSON. Anything external or irreversible needs a single-use approval from you.
-- **Isolated data.** Tenants and projects are separated by PostgreSQL row-level security.
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `apps/web/` | Web admin console (browser) |
+| `apps/desktop/` | Desktop chat app (Electron) |
+| `apps/terminal/` | Terminal: the `rawaq` command, installer and packaging |
+| `apps/api/` | Server: API, gateway, database schema and migrations |
+| `services/ai-runtime/` | Paired-device runtime (run separately) |
+| `packages/config/`, `packages/contracts/`, `packages/shared/` | Shared libraries |
+| `.github/` | CI, security scans, desktop and npm release workflows |
+
+The three applications share no code with each other. All of them talk to the same local API.
+
+## The three applications
+
+| | Web admin | Terminal | Desktop |
+|---|---|---|---|
+| Folder | `apps/web` | `apps/terminal` | `apps/desktop` |
+| For | Providers, keys, models, projects, agents, approvals, settings | Install and run the platform, chat, scripts | Chat |
+| Start | `rawaq open` | `rawaq` | `npm start` in `apps/desktop` |
+| Address | `http://127.0.0.1:4173` | none | native window |
+
+The API listens on `http://127.0.0.1:3000`. Details: [web](apps/web/README.md), [terminal](apps/terminal/README.md), [desktop](apps/desktop/README.md).
 
 ## Install
 
-Requires Node.js 22+ and a PostgreSQL server you control. The CLI never installs PostgreSQL, never downloads models and never drops your database.
-
-**Linux and macOS**
+Requires Node.js 22+, Git and pnpm 9.12 (`corepack enable`). The packages are **not published on npm**, so install from source.
 
 ```bash
-npm install --global rawaq-ai
-export RAWAQ_ADMIN_DATABASE_URL="postgresql://USER:PASSWORD@127.0.0.1:5432/postgres"
-rawaq install
+git clone https://github.com/Mohamed-Joe/RawaQ-AI-Platform.git
+cd RawaQ-AI-Platform
+pnpm install --frozen-lockfile
+pnpm prisma:generate
+pnpm cli:build
+node apps/terminal/bin/rawaq.js start
+```
+
+The last command sets up a local PostgreSQL, applies migrations, creates the administrator account (no sign-up form) and opens the console. To use a PostgreSQL server you control, first run `node apps/terminal/bin/rawaq.js install --admin-database-url URL`.
+
+Then, in the console, paste a provider key and press Connect.
+
+## Build the package
+
+One npm package contains the terminal, the server, the web console and the migrations.
+
+```bash
+cd apps/terminal
+npm pack                                   # builds, then writes rawaq-ai-0.1.3.tgz
+npm install --global ./rawaq-ai-0.1.3.tgz  # gives the `rawaq` command
 rawaq start
 ```
 
-**Windows (PowerShell)**
+Desktop installers are built separately, on the target operating system:
 
-```powershell
-npm install --global rawaq-ai
-$env:RAWAQ_ADMIN_DATABASE_URL="postgresql://USER:PASSWORD@127.0.0.1:5432/postgres"
-rawaq install
-rawaq start
+```bash
+cd apps/desktop
+npm install
+npm run dist:linux   # or dist:win, dist:mac; output in release/
 ```
 
-`rawaq start` creates the administrator account for you (no sign-up form) and opens the console. Run `rawaq account` to see how to sign in.
-
-**Desktop app:** `npm install --global rawaq-ai-desktop`, then `rawaq-ai-desktop`.
-
-## Use it
-
-| Where | How |
-|---|---|
-| Web console | `rawaq open` opens it already signed in with a one-time link |
-| Terminal chat | `rawaq` for an interactive session, `rawaq -p "question"` for one answer |
-| Other tools | Point OpenAI- or Anthropic-compatible clients at the local API with a project key |
+Installers are unsigned. The app needs the `rawaq` command already installed.
 
 ## Commands
 
@@ -74,20 +89,38 @@ rawaq start
 | Start | `install`, `start`, `open`, `account`, `passwd` |
 | Control | `stop`, `restart`, `status`, `url`, `api-url`, `logs`, `doctor`, `config` |
 | Data | `migrate`, `backup`, `restore`, `update`, `rollback`, `uninstall` |
-| Catalog (after `rawaq login`) | `skills`, `roles`, `plugins`, `agents`, `approvals`, `plan` |
+| Chat | `rawaq`, `rawaq -p "question"` |
+| Catalog (after `rawaq login`) | `skills`, `roles`, `plugins`, `agents`, `providers`, `models`, `verify`, `approvals`, `plan` |
+
+`update` and `rollback` need published npm versions, so they do not work at present.
+
+## Data
+
+Kept outside the project, in `~/.local/share/rawaq` (Linux), `~/Library/Application Support/RawaQ` (macOS) or `%LOCALAPPDATA%\RawaQ` (Windows): `config.env`, `state/`, `logs/`, `backups/`. `RAWAQ_HOME` overrides it.
 
 ## How it works
 
 1. A user, workflow step or agent sends a request to a project. Nothing talks to a provider directly.
-2. The gateway filters models by capability and context window, ranks them, and re-checks the choice: provider healthy, model enabled, free tier, quota.
-3. Before a model is used, it is probed once; a model that asks for payment is blocked and excluded.
-4. The key is decrypted only for that call. On a retryable failure the next best model is tried.
+2. The gateway filters models by capability and context window, ranks them, and re-checks the choice: provider healthy, model enabled, proven free, quota.
+3. A model that asks for payment is blocked and excluded.
+4. The key is stored encrypted and decrypted only for that call. On a retryable failure the next model is tried.
 
-Free quotas are enforced per tenant and model from the limits stored for each approved model. Provider names and logos belong to their owners and imply no partnership.
+Projects and tenants are separated by PostgreSQL row-level security.
+
+## Development
+
+| Task | Command |
+|---|---|
+| Type check | `pnpm typecheck && pnpm runtime:typecheck` (build `@rawaq/shared` first on a clean checkout) |
+| Check the terminal | `pnpm cli:check` |
+| Build API, web, terminal | `pnpm api:build`, `pnpm web:build`, `pnpm cli:build` |
+| Validate the database schema | `pnpm prisma:validate` |
+
+The repository holds no automated tests; they are kept outside it.
 
 ## Status
 
-Pre-release. The API, web console and CLI run on Linux and are published on npm. Not yet verified: clean installs on Windows and macOS, desktop installers (unsigned), and long end-to-end agent runs against a live provider. The owner removed automated test suites, so changes are checked by build, type, dependency and security checks.
+Pre-release. Verified by the project on Linux; CI also builds on Windows and macOS. Desktop installers are unsigned and not yet verified on clean machines. Live streaming and several providers have not been tested with real keys. Image input is not supported through the gateway.
 
 ## Security and license
 
