@@ -120,7 +120,7 @@ export async function provisionEmbedded(config) {
   await startEmbedded(config);
   const base = `postgresql://${ADMIN_USER}:${config.EMBEDDED_PG_PASSWORD}@127.0.0.1:${config.EMBEDDED_PG_PORT}`;
   await createDatabase(`${base}/postgres`, "rawaq");
-  return provisionApplicationRole(`${base}/rawaq`);
+  return provisionApplicationRole(`${base}/rawaq`, config.DATABASE_URL);
 }
 
 // Cold copy of the stopped cluster plus the configuration (needed to decrypt stored secrets).

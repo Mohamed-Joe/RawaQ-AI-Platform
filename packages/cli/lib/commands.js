@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { existsSync } from "node:fs";
@@ -76,7 +77,7 @@ export async function install(args) {
 
   if (!clientGenerated()) { out("Generating the database client..."); generateClient(); }
   if (embedded) { out("Setting up the local database..."); appUrl = await provisionEmbedded(config); config.DB_MODE = "embedded"; }
-  else if (adminUrl) { out("Creating restricted application role..."); appUrl = await provisionApplicationRole(adminUrl); }
+  else if (adminUrl) { out("Creating restricted application role..."); appUrl = await provisionApplicationRole(adminUrl, config.DATABASE_URL); }
   assertSafeApplicationRole(appUrl);
   config.DATABASE_URL = appUrl;
   out("Applying database migrations...");
@@ -198,12 +199,24 @@ export async function openConsole(args = []) {
   }
 }
 
+// Refuse to start over another program: its answers must never be mistaken for ours, nor receive the local sign-in key.
+async function assertPortsFree(config) {
+  for (const [name, host, port] of [["API", config.API_HOST, config.API_PORT], ["Web", config.WEB_HOST, config.WEB_PORT]]) {
+    const free = await new Promise((done) => {
+      const server = createServer().once("error", () => done(false));
+      server.listen(Number(port), host || "127.0.0.1", () => server.close(() => done(true)));
+    });
+    if (!free) throw new CliError(`${name} port ${port} is already used by another program. Close it, or choose another: rawaq install --${name.toLowerCase()}-port <number>`, 3);
+  }
+}
+
 export async function start(args = []) {
   requireNode();
   if (!(await readConfig())) await install([]);
   const config = await requireConfig();
   if (config.DB_MODE === "embedded") await startEmbedded(config);
   assertSafeApplicationRole(config.DATABASE_URL);
+  if (!(await supervisorStatus()).running) await assertPortsFree(config);
   const result = await startSupervisor();
   out(result.alreadyRunning ? "Already running." : "Started.");
   out(`Web: ${webUrl(config)}`);

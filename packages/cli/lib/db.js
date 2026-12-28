@@ -71,11 +71,13 @@ export async function createDatabase(adminUrl, name) {
 
 // Creates (or resets the password of) the restricted application role using an
 // admin connection that is used once and never stored.
-export async function provisionApplicationRole(adminUrl) {
+export async function provisionApplicationRole(adminUrl, previousUrl) {
   const admin = new URL(adminUrl);
   const database = decodeURIComponent(admin.pathname.slice(1));
   if (!database) throw new CliError("The admin database URL must include a database name.", 2);
-  const password = randomBytes(24).toString("hex");
+  // Installing again keeps the password, so services that are already running stay connected.
+  const kept = /^postgres(?:ql)?:\/\/rawaq_app:([0-9a-f]{48})@/.exec(previousUrl ?? "")?.[1];
+  const password = kept ?? randomBytes(24).toString("hex");
   const sql = `DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rawaq_app') THEN
     CREATE ROLE rawaq_app LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS;
