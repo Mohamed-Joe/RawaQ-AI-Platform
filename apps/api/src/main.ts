@@ -848,12 +848,6 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     send(response, 200, { items: await providerRuntime.verification.history(actor, modelTestMatch[1]!, decodeURIComponent(modelTestMatch[2]!)) }, requestId);
     return;
   }
-  const freeRouteMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/free-route$/);
-  if (freeRouteMatch && method === "PUT") {
-    const input = z.object({ noChargeAccount: z.boolean() }).strict().parse(await readJson(request));
-    send(response, 200, await providers.setNoChargeAccount(actor, freeRouteMatch[1]!, input.noChargeAccount), requestId);
-    return;
-  }
   const providerActionMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/(test-connection|enable|disable|rotate-key|revoke-key)$/);
   if (providerActionMatch && method === "POST") {
     const [, providerId, action] = providerActionMatch;

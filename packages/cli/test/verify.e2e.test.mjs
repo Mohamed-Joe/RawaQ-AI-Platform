@@ -129,14 +129,40 @@ test("verify runs each capability for real and records only what worked", { time
     const [attempt] = (await api("GET", `${root}/models/stand-in-busy/tests`)).items;
     assert.deepEqual([attempt.category, attempt.httpStatus, attempt.retryable], ["RATE_LIMITED", 429, true]);
     await assert.rejects(run("stand-in-unpriced"), /BLOCKED_BY_FREE_ONLY|free.only/i);
-    await api("PUT", `${root}/free-route`, { noChargeAccount: true });
-    assert.equal((await run("stand-in-unpriced")).freeEligibility, "eligible");
     const [state] = (await api("GET", "/api/v1/models/classification")).items;
     const seen = Object.fromEntries(state.models.map((m) => [m.modelId, m]));
-    assert.equal(seen["stand-in-unpriced"].billingMode, "FREE_LIMITED");
+    assert.deepEqual([seen["stand-in-unpriced"].testable, seen["stand-in-unpriced"].verificationStatus], [false, "not_tested"]);
     assert.equal(seen["stand-in-broke"].billingMode, "CREDITS");
     assert.ok(seen["stand-in-busy"].nextTestAt && Date.parse(seen["stand-in-busy"].nextTestAt) - Date.now() > 3500_000, "Retry-After is respected");
     assert.equal(state.paidVerified, 1);
+
+    // The same from the terminal.
+    assert.equal((await json("models", "test", "stand-in", "stand-in-new")).verificationStatus, "live_verified");
+    assert.ok((await json("models", "history", "stand-in", "stand-in-new")).length >= 2);
+    assert.equal((await json("models", "status"))[0].paidVerified, 1);
+
+    // Results survive a restart, every test is audited, and a due model is retried without being asked.
+    process.env.RAWAQ_RETEST_MINUTES = "0.02";
+    await rawaq("restart");
+    assert.equal(await remote.localSignIn(), true);
+    const after = async () => Object.fromEntries((await api("GET", "/api/v1/models/classification")).items[0].models.map((m) => [m.modelId, m]));
+    const kept = await after();
+    assert.deepEqual([kept["stand-in-new"].freeEligibility, kept["stand-in-broke"].pricingStatus, kept["stand-in-busy"].verificationStatus], ["eligible", "paid_verified", "rate_limited"]);
+    // Read as the database owner: row-level security hides every tenant from a session that names none.
+    const config = await readConfig();
+    const owner = new URL(config.DATABASE_URL.split("?")[0]);
+    owner.username = "rawaq_admin"; owner.password = config.EMBEDDED_PG_PASSWORD;
+    const store = new pg.Client({ connectionString: owner.href });
+    store.on("error", () => {}); // an assertion failure stops the database under this client
+    await store.connect();
+    const audited = await store.query(`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'PROVIDER_MODEL_TESTED'`);
+    assert.ok(audited.rows[0].n > 0, "tests are in the audit log");
+    const count = async () => (await api("GET", `${root}/models/stand-in-busy/tests`)).items.length;
+    const before = await count();
+    await store.query(`UPDATE provider_models SET "nextTestAt" = now() - interval '1 day' WHERE "modelId" = 'stand-in-busy'`);
+    await store.end();
+    for (let i = 0; i < 30 && (await count()) === before; i += 1) await new Promise((done) => setTimeout(done, 1000));
+    assert.equal(await count(), before + 1, "the scheduler retried once, then backed off again");
   } finally {
     await rawaq("stop").catch(() => {});
     provider.close();

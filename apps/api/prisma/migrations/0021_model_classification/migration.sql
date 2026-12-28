@@ -15,7 +15,8 @@ ALTER TABLE "provider_models"
 -- Models that already answered a live test keep working.
 UPDATE "provider_models" SET "availabilityStatus"='available', "accessStatus"='granted', "pricingStatus"='free_verified',
   "freeEligibility"='eligible', "executionStatus"='ready', "verificationStatus"='live_verified'
-  WHERE "metadata"->'verification'->'checks' @> '[{"capability":"TEXT_GENERATION","status":"VERIFIED"}]';
+  WHERE "metadata"->'verification'->'checks' @> '[{"capability":"TEXT_GENERATION","status":"VERIFIED"}]'
+  AND ("billingMode"='SELF_HOSTED' OR "freeTierStatus" IN ('VERIFIED_FREE','VERIFIED_LIMITED'));
 
 CREATE TABLE "model_test_results" (
   "id" TEXT NOT NULL,

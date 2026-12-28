@@ -314,20 +314,35 @@ export async function providers(args) {
   return print(models, result.available ? [`${p.key}: ${models.length} model(s)`, ...models.map((m) => modelLine(p, m))] : [`${p.key}: discovery failed ${result.errorCode ?? ""}`]);
 }
 
-/** rawaq models list|show|enable|disable. */
+/** rawaq models list|show|enable|disable|test|history|status. */
 export async function models(args) {
   const json = args.includes("--json");
   const [action = "list", key, modelId] = args.filter((a) => a !== "--json");
+  const usage = "Usage: rawaq models list [provider] | status | show|enable|disable|test|history <provider> <model> [--json]";
   const print = (value, lines) => out(json ? JSON.stringify(value, null, 2) : lines.join("\n"));
   if (action === "list") {
     const rows = [];
     for (const p of key ? [await providerByKey(key)] : await providerList()) for (const m of await modelsOf(p)) rows.push({ provider: p.key, ...m });
     return print(rows, rows.length ? rows.map((m) => modelLine({ key: m.provider }, m)) : ["No models recorded yet. Run: rawaq providers discover <provider>"]);
   }
-  if (!["show", "enable", "disable"].includes(action) || !modelId) throw new CliError("Usage: rawaq models list [provider] | show|enable|disable <provider> <model> [--json]", 2);
+  if (action === "status") {
+    const items = (await api("GET", "/api/v1/models/classification")).items;
+    return print(items, items.length ? items.map((p) => `${p.key}  ${p.discovered} models  ${p.freeVerified} free verified  ${p.paidVerified} paid verified  ${p.unavailable} unavailable`) : ["No providers are configured yet."]);
+  }
+  if (!["show", "enable", "disable", "test", "history"].includes(action) || !modelId) throw new CliError(usage, 2);
   const p = await providerByKey(key);
   const model = (await modelsOf(p)).find((m) => m.modelId === modelId);
   if (!model) throw new CliError(`No model '${modelId}' on ${p.key}.`, 2);
+  const path = `/api/v1/providers/${encodeURIComponent(p.id)}/models/${encodeURIComponent(modelId)}`;
+  if (action === "test") {
+    const result = await api("POST", `${path}/test`, {});
+    if (result.verificationStatus !== "live_verified") process.exitCode = 1;
+    return print(result, [`${p.key} ${modelId}: ${result.verificationStatus}, price ${result.pricingStatus}, free use ${result.freeEligibility}`]);
+  }
+  if (action === "history") {
+    const items = (await api("GET", `${path}/tests`)).items;
+    return print(items, items.length ? items.map((t) => `${t.testedAt}  ${t.success ? "success" : t.category}${t.httpStatus ? ` HTTP ${t.httpStatus}` : ""}  price ${t.pricingStatus}`) : ["No tests recorded yet."]);
+  }
   if (action === "show") return print({ provider: p.key, ...model }, [modelLine(p, model), `capabilities: ${(model.capabilities ?? []).join(", ") || "none recorded"}`]);
   await api("POST", `/api/v1/providers/${encodeURIComponent(p.id)}/models/${encodeURIComponent(modelId)}/${action}`, {});
   return print({ provider: p.key, modelId, enabled: action === "enable" }, [`${p.key} ${modelId}: ${action}d`]);

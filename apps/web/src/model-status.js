@@ -12,7 +12,6 @@ export async function renderModelStatus(root) {
   catch (error) { root.innerHTML = `<p class="error-state">${escapeHtml(error.message)}</p>`; return; }
   const state = { provider: "", filter: "", query: "" };
   const summary = (p) => `<li><strong>${escapeHtml(p.name)}</strong><small>${p.lastErrorCode ? `Connection failed: ${escapeHtml(p.lastErrorCode)}` : p.lastSuccessfulTest ? "Connected" : "Not tested"} · ${p.discovered} models · ${p.freeVerified} free verified · ${p.paidVerified} paid verified · ${p.unavailable} unavailable · success ${p.successRate === null ? "—" : `${p.successRate}%`} · last test ${escapeHtml(when(p.lastTestedAt))}</small>
-    <label class="pd-note"><input type="checkbox" data-nocharge="${escapeHtml(p.id)}" ${p.noChargeAccount ? "checked" : ""}/> This account cannot be charged (no payment method, no credit), so unpriced models may be tested</label>
     <span>${button("connect", "Test connection / refresh models", `data-p="${escapeHtml(p.id)}"`)} ${button("verify", "Test up to 5 models", `data-p="${escapeHtml(p.id)}"`)}</span></li>`;
   root.innerHTML = `<ul class="st-list">${items.map(summary).join("")}</ul>
     <div class="mdl-bar"><input class="pv-search" type="search" data-f="query" placeholder="Search models" aria-label="Search models"/>
@@ -25,7 +24,7 @@ export async function renderModelStatus(root) {
     const capabilities = Object.entries(m.capabilityStatus ?? {}).map(([name, status]) => `${label(name).toLowerCase()}: ${String(status).toLowerCase()}`).join(" · ");
     return `<li><strong>${escapeHtml(m.displayName || m.modelId)}</strong><small>${escapeHtml(p.name)} · price ${escapeHtml(label(m.pricingStatus))} · free use ${escapeHtml(label(m.freeEligibility))} · ${escapeHtml(label(m.availabilityStatus))} · last result ${escapeHtml(label(m.verificationStatus))}${m.lastFailureCode ? ` (${escapeHtml(m.lastFailureCode)})` : ""}</small>
       <small>${capabilities ? escapeHtml(capabilities) : "No capability tested"} · ${m.latencyMs === null ? "—" : `${m.latencyMs} ms`} · ${escapeHtml(when(m.lastTestedAt))}${m.nextTestAt ? ` · retry after ${escapeHtml(when(m.nextTestAt))}` : ""}</small>
-      <span>${m.testable ? button("test", m.verificationStatus === "not_tested" ? "Test model" : "Test again", data) : `<small>Not tested: no guaranteed free route</small>`} ${button(m.enabled ? "disable" : "enable", m.enabled ? "Disable" : "Enable", data)} ${button("history", "History", data)}</span><small data-history></small></li>`;
+      <span>${m.testable ? button("test", m.verificationStatus === "not_tested" ? "Test model" : "Test again", data) : `<small>Not tested: not proven free, so no request is sent</small>`} ${button(m.enabled ? "disable" : "enable", m.enabled ? "Disable" : "Enable", data)} ${button("history", "History", data)}</span><small data-history></small></li>`;
   };
   const draw = () => {
     const rows = items.filter((p) => !state.provider || p.id === state.provider)
@@ -33,12 +32,6 @@ export async function renderModelStatus(root) {
     root.querySelector("[data-rows]").innerHTML = rows.slice(0, 100).map(([p, m]) => row(p, m)).join("") + (rows.length > 100 ? `<li><small>${rows.length - 100} more: narrow the search.</small></li>` : rows.length ? "" : "<li><small>No models match.</small></li>");
   };
   root.querySelectorAll("[data-f]").forEach((field) => field.addEventListener("input", () => { state[field.dataset.f] = field.dataset.f === "query" ? field.value.trim().toLowerCase() : field.value; draw(); }));
-  root.onchange = async (event) => {
-    const box = event.target.closest("[data-nocharge]");
-    if (!box) return;
-    try { await apiRequest(`/api/v1/providers/${encodeURIComponent(box.dataset.nocharge)}/free-route`, { method: "PUT", body: { noChargeAccount: box.checked } }); await renderModelStatus(root); }
-    catch (error) { box.checked = !box.checked; showToast(error.message); }
-  };
   root.onclick = async (event) => {
     const target = event.target.closest("[data-ms]");
     if (!target) return;

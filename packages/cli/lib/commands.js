@@ -526,7 +526,7 @@ CATALOG (platform running and 'rawaq login' done)
   plugins   list | install --file F | enable|disable|remove KEY   (declarative JSON only, installed disabled)
   agents    list | add --key K --name N --role R[,R] --instructions T | activate ID VERSION | disable ID
   providers list|show|test|discover|enable|disable [provider] [--json]
-  models list [provider] | show|enable|disable <provider> <model> [--json]
+  models list [provider] | status | show|enable|disable|test|history <provider> <model> [--json]
   verify [provider] [--models N] [--json]   live test of the configured providers (free models only)
   approvals list [--project ID] [--status S] | approve ID | reject ID   (approve needs an interactive terminal)
   plan      <projectId> "<goal>"   Free-model plan turned into tasks. Nothing is executed
