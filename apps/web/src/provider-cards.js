@@ -27,7 +27,7 @@ async function connect(card, preset) {
     if (provider) await apiRequest(`/api/v1/providers/${encodeURIComponent(provider.id)}/rotate-key`, { method: "POST", body: { apiKey } });
     else provider = await apiRequest("/api/v1/providers", { method: "POST", body: {
       key: preset.key, name: preset.name, providerType: preset.providerType, baseUrl: preset.baseUrl, apiKey,
-      authenticationType: "BEARER", timeoutMs: 15000, maxRetries: 1, billingMode: preset.pricingMode || "UNKNOWN",
+      authenticationType: "BEARER", timeoutMs: 60000, maxRetries: 1, billingMode: preset.pricingMode || "UNKNOWN",
       freeTierStatus: preset.freeTierStatus || "UNKNOWN", customHeaders: {}, metadata: {}, pricingMetadata: {}, privacyMetadata: {},
     } });
     input.value = "";

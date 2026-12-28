@@ -180,7 +180,7 @@ export class UnifiedGatewayService {
       ? await this.quotaGuard.reserve(scope, { providerId: p.provider.id, modelRowId: p.model.id, policy: p.quotaPolicy, estimatedTokens: 32 })
       : undefined;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.min(p.provider.timeoutMs, 20_000));
+    const timer = setTimeout(() => controller.abort(), Math.min(p.provider.timeoutMs, 60_000));
     try {
       const result = await p.adapter.execute({
         model: modelKey, operation: "CHAT", messages: [{ role: "user", content: "ping" }],

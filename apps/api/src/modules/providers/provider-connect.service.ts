@@ -88,7 +88,7 @@ export class ProviderConnectService {
       providerType: "OPENAI_COMPATIBLE",
       baseUrl: preset.baseUrl,
       authenticationType: "BEARER",
-      timeoutMs: 15_000,
+      timeoutMs: 60_000,
       maxRetries: 1,
       apiKey,
       customHeaders: {},
