@@ -5,10 +5,18 @@ import { withTenantTransaction } from "../../infrastructure/database/transaction
 import { toPrismaJson } from "../../infrastructure/database/prisma-json";
 import type { ProviderManagementService, ProviderManagerActor } from "../providers/provider-management.service";
 import type { UnifiedGatewayService } from "../providers/unified-gateway.service";
-import { modelTier } from "../providers/model-tier";
+import { isPaidModel, modelTier, parseQuotaPolicy } from "../providers/model-tier";
+import { classify, errorCategory, isRetryable, retryDelayMs, type ErrorCategory } from "../classification/model-classification";
 
 export type CheckStatus = "VERIFIED" | "FAILED" | "UNVERIFIED";
-export interface CapabilityCheck { capability: string; status: CheckStatus; detail?: string; latencyMs?: number }
+export interface CapabilityCheck { capability: string; status: CheckStatus; detail?: string; latencyMs?: number; httpStatus?: number; retryAfterSeconds?: number }
+
+/** A conservative limit for a model that was proven free but has no published one. The owner can change it. */
+const DEFAULT_QUOTA = { requestsPerMinute: 5, requestsPerDay: 50 };
+const RETRY_STATES = ["rate_limited", "quota_exhausted", "provider_error"];
+const record = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {});
+type StoredModel = { id: string; modelId: string; billingMode: string; freeTierStatus: string; inputModalities: string[]; capabilities: unknown; capabilityStatus: unknown; rateLimits: unknown; metadata: unknown; pricingStatus: string; freeEligibility: string; failureCount: number; nextTestAt: Date | null; lastTestedAt: Date | null; verificationStatus: string };
+type StoredProvider = { id: string; key: string; displayName: string; baseUrl: string; projectId: string | null; metadata: unknown };
 
 /** After one of these, further calls to the model would only burn quota. */
 const STOP = new Set(["PROVIDER_RATE_LIMITED", "FREE_QUOTA_EXCEEDED", "PROVIDER_PAYMENT_REQUIRED", "PROVIDER_AUTHENTICATION_FAILED", "MODEL_BLOCKED_BY_FREE_ONLY_POLICY", "MODEL_QUOTA_POLICY_REQUIRED", "PROVIDER_MODEL_NOT_FOUND"]);
@@ -30,17 +38,34 @@ const WORD = "KIWI";
 const TOOL = { name: "get_secret_number", description: "Returns the secret number.", parameters: { type: "object", properties: {}, additionalProperties: false } };
 
 export class ProviderVerificationService {
+  /** Actors seen since start: scheduled re-tests run on their behalf, under their own permissions. */
+  private readonly actors = new Map<string, ProviderManagerActor>();
+  private busy = false;
+
   constructor(private readonly management: ProviderManagementService, private readonly gateway: UnifiedGatewayService) {}
+
+  /** A model may be called for a test only when the call cannot be charged. */
+  private testable(model: StoredModel, provider: StoredProvider): boolean {
+    if (modelTier({ billingMode: model.billingMode, freeTierStatus: model.freeTierStatus }) === "FREE") return true;
+    return record(provider.metadata).noChargeAccount === true && !isPaidModel(model);
+  }
+
+  private async load(actor: ProviderManagerActor, providerId: string) {
+    this.actors.set(actor.tenantId, actor);
+    const { provider, project, models } = await withTenantTransaction(actor, async (tx) => ({
+      provider: await tx.providerConnection.findFirst({ where: { id: providerId, tenantId: actor.tenantId }, select: { id: true, key: true, displayName: true, baseUrl: true, projectId: true, metadata: true } }),
+      project: await tx.projectWorkspace.findFirst({ where: { tenantId: actor.tenantId }, select: { id: true }, orderBy: { createdAt: "asc" } }),
+      models: await tx.providerModel.findMany({ where: { providerId, provider: { tenantId: actor.tenantId } }, orderBy: [{ enabled: "desc" }, { lastTestedAt: { sort: "asc", nulls: "first" } }, { modelId: "asc" }] }),
+    }));
+    if (!provider) throw new Error("PROVIDER_NOT_FOUND");
+    const projectId = provider.projectId ?? project?.id;
+    return { provider, models, scope: projectId ? { tenantId: actor.tenantId, projectId } : null };
+  }
 
   async verify(actor: ProviderManagerActor, providerId: string, maxModels = 3) {
     const connection = await this.management.testConnection(actor, providerId) as { available?: boolean; errorCode?: string | null };
-    const { provider, project } = await withTenantTransaction(actor, async (tx) => ({
-      provider: await tx.providerConnection.findFirst({ where: { id: providerId, tenantId: actor.tenantId }, select: { key: true, displayName: true, baseUrl: true, projectId: true } }),
-      project: await tx.projectWorkspace.findFirst({ where: { tenantId: actor.tenantId }, select: { id: true }, orderBy: { createdAt: "asc" } }),
-    }));
-    if (!provider) throw new Error("PROVIDER_NOT_FOUND");
-    const models = await withTenantTransaction(actor, (tx) => tx.providerModel.findMany({ where: { providerId }, orderBy: [{ enabled: "desc" }, { modelId: "asc" }] }));
-    const free = models.filter((model) => modelTier({ billingMode: model.billingMode, freeTierStatus: model.freeTierStatus }) === "FREE");
+    const { provider, models, scope } = await this.load(actor, providerId);
+    const free = models.filter((model) => this.testable(model, provider));
     const report = {
       provider: provider.displayName, key: provider.key, host: new URL(provider.baseUrl).host,
       connection: { available: connection.available === true, errorCode: connection.errorCode ?? null },
@@ -50,18 +75,12 @@ export class ProviderVerificationService {
     };
     if (!report.connection.available) return report;
     if (!free.length) return { ...report, status: "NO_FREE_MODEL" as const };
-    const projectId = provider.projectId ?? project?.id;
-    if (!projectId) throw new Error("PROJECT_REQUIRED");
-    const scope = { tenantId: actor.tenantId, projectId };
-
-    for (const model of free.slice(0, Math.max(1, maxModels))) {
-      const { checks, limit } = await this.checkModel(provider.key, model.modelId, scope, model.inputModalities.includes("image"));
+    if (!scope) throw new Error("PROJECT_REQUIRED");
+    // A model still inside its back-off window is not asked again.
+    const due = free.filter((model) => !model.nextTestAt || model.nextTestAt.getTime() <= Date.now());
+    for (const model of due.slice(0, Math.max(1, maxModels))) {
+      const { checks, limit } = await this.runTest(actor, provider, model, scope);
       report.tested.push({ model: model.modelId, checks, ...(limit ? { rateLimit: limit } : {}) });
-      const metadata = model.metadata && typeof model.metadata === "object" && !Array.isArray(model.metadata) ? model.metadata : {};
-      await withTenantTransaction(actor, (tx) => tx.providerModel.update({
-        where: { id: model.id },
-        data: { metadata: toPrismaJson({ ...metadata, verification: { at: new Date().toISOString(), method: "live-gateway", checks } }) },
-      }));
       // The account's daily allowance is spent: every further model would only fail the same way.
       if (limit === "ACCOUNT_DAILY") break;
     }
@@ -69,13 +88,134 @@ export class ProviderVerificationService {
     return report;
   }
 
-  private async checkModel(providerKey: string, modelKey: string, scope: { tenantId: string; projectId: string }, seesImages: boolean) {
+  async testModel(actor: ProviderManagerActor, providerId: string, modelId: string) {
+    await this.management.listModels(actor, providerId); // authorizes
+    const { provider, models, scope } = await this.load(actor, providerId);
+    const model = models.find((item) => item.modelId === modelId);
+    if (!model) throw new Error("PROVIDER_MODEL_NOT_FOUND");
+    if (!this.testable(model, provider)) throw new Error("MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
+    if (!scope) throw new Error("PROJECT_REQUIRED");
+    const { checks, classification } = await this.runTest(actor, provider, model, scope);
+    return { model: modelId, checks, ...classification };
+  }
+
+  private async runTest(actor: ProviderManagerActor, provider: StoredProvider, model: StoredModel, scope: { tenantId: string; projectId: string }) {
+    const freeRoute = modelTier({ billingMode: model.billingMode, freeTierStatus: model.freeTierStatus }) !== "FREE";
+    const { checks, limit } = await this.checkModel(provider.key, model.modelId, scope, model.inputModalities.includes("image"), freeRoute);
+    const text = checks[0]!;
+    const ok = text.status === "VERIFIED";
+    const failure: ErrorCategory | undefined = ok ? undefined : errorCategory(text.detail ?? "UNKNOWN_ERROR", text.httpStatus, limit);
+    const classification = classify(model, failure);
+    const capabilityStatus: Record<string, string> = { ...record(model.capabilityStatus) as Record<string, string> };
+    const proven: string[] = [];
+    for (const check of checks) {
+      const category = check.status === "FAILED" ? errorCategory(check.detail ?? "", check.httpStatus) : undefined;
+      // A temporary failure or a check that did not run never erases an earlier proof.
+      if (check.status === "UNVERIFIED" || (category && isRetryable(category))) { capabilityStatus[check.capability] ??= "UNVERIFIED"; continue; }
+      capabilityStatus[check.capability] = check.status === "VERIFIED" ? "VERIFIED" : category === "UNSUPPORTED_CAPABILITY" || (ok && category === "INVALID_REQUEST") ? "UNSUPPORTED" : "FAILED";
+      if (check.status === "VERIFIED" && ["TEXT_GENERATION", "STRUCTURED_OUTPUT", "TOOL_CALLING", "VISION"].includes(check.capability)) proven.push(check.capability);
+    }
+    const failureCount = ok ? 0 : model.failureCount + 1;
+    const now = new Date();
+    const capabilities = [...new Set([...(Array.isArray(model.capabilities) ? model.capabilities.map(String) : []), ...proven])];
+    // The route just proved free, or the provider asked for payment: the stored billing facts follow.
+    const billing = ok && freeRoute
+      ? { billingMode: "FREE_LIMITED", freeTierStatus: "VERIFIED_LIMITED", ...(parseQuotaPolicy(model.rateLimits) ? {} : { rateLimits: toPrismaJson({ quota: DEFAULT_QUOTA }) }) }
+      : classification.pricingStatus === "paid_verified" && model.billingMode !== "SELF_HOSTED"
+        ? { billingMode: "CREDITS", freeTierStatus: "PAID", enabled: false }
+        : {};
+    await withTenantTransaction(actor, async (tx) => {
+      await tx.providerModel.update({
+        where: { id: model.id },
+        data: {
+          ...classification, ...billing, capabilityStatus: toPrismaJson(capabilityStatus), capabilities: toPrismaJson(capabilities),
+          lastTestedAt: now, ...(ok ? { lastVerifiedAt: now } : {}), lastFailureCode: ok ? null : text.detail ?? "UNKNOWN_ERROR", failureCount,
+          nextTestAt: failure && isRetryable(failure) ? new Date(now.getTime() + retryDelayMs(failureCount, text.retryAfterSeconds)) : null,
+          metadata: toPrismaJson({ ...record(model.metadata), verification: { at: now.toISOString(), method: "live-gateway", checks } }),
+        },
+      });
+      await tx.modelTestResult.create({
+        data: {
+          tenantId: actor.tenantId, providerModelId: model.id, success: ok, category: failure ?? null, errorCode: ok ? null : text.detail ?? "UNKNOWN_ERROR",
+          httpStatus: text.httpStatus ?? null, latencyMs: text.latencyMs ?? null, retryable: failure ? isRetryable(failure) : false,
+          pricingStatus: classification.pricingStatus, previousPricingStatus: model.pricingStatus, checks: toPrismaJson(checks),
+        },
+      });
+    });
+    return { checks, limit, classification };
+  }
+
+  async history(actor: ProviderManagerActor, providerId: string, modelId: string) {
+    await this.management.listModels(actor, providerId); // authorizes
+    return withTenantTransaction(actor, (tx) => tx.modelTestResult.findMany({
+      where: { tenantId: actor.tenantId, model: { providerId, modelId, provider: { tenantId: actor.tenantId } } },
+      orderBy: { testedAt: "desc" }, take: 50,
+    }));
+  }
+
+  async overview(actor: ProviderManagerActor) {
+    await this.management.getModelWarnings(actor); // authorizes
+    this.actors.set(actor.tenantId, actor);
+    return withTenantTransaction(actor, async (tx) => {
+      const providers = await tx.providerConnection.findMany({
+        where: { tenantId: actor.tenantId }, orderBy: { displayName: "asc" },
+        include: { models: { orderBy: { modelId: "asc" }, include: { testResults: { orderBy: { testedAt: "desc" }, take: 20 } } } },
+      });
+      return providers.map((provider) => {
+        const tests = provider.models.flatMap((model) => model.testResults);
+        const models = provider.models.map((model) => ({
+          modelId: model.modelId, displayName: model.displayName, enabled: model.enabled, billingMode: model.billingMode,
+          availabilityStatus: model.availabilityStatus, accessStatus: model.accessStatus, pricingStatus: model.pricingStatus,
+          freeEligibility: model.freeEligibility, executionStatus: model.executionStatus, verificationStatus: model.verificationStatus,
+          capabilityStatus: model.capabilityStatus, lastTestedAt: model.lastTestedAt, lastVerifiedAt: model.lastVerifiedAt,
+          lastFailureCode: model.lastFailureCode, nextTestAt: model.nextTestAt, latencyMs: model.testResults[0]?.latencyMs ?? null,
+          testable: this.testable(model, provider),
+        }));
+        const count = (test: (model: typeof models[number]) => boolean) => models.filter(test).length;
+        return {
+          id: provider.id, key: provider.key, name: provider.displayName, lastErrorCode: provider.lastErrorCode, lastSuccessfulTest: provider.lastSuccessfulTest,
+          noChargeAccount: record(provider.metadata).noChargeAccount === true,
+          discovered: models.length, freeVerified: count((model) => model.freeEligibility === "eligible"),
+          paidVerified: count((model) => model.pricingStatus === "paid_verified"),
+          unavailable: count((model) => model.availabilityStatus === "unavailable" || model.availabilityStatus === "temporarily_unavailable"),
+          lastTestedAt: tests.map((test) => test.testedAt).sort((a, b) => b.getTime() - a.getTime())[0] ?? null,
+          successRate: tests.length ? Math.round(tests.filter((test) => test.success).length * 100 / tests.length) : null,
+          models,
+        };
+      });
+    });
+  }
+
+  /** One pass of the scheduler: one due model per provider, and a daily model-list refresh. */
+  async retestDue(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      for (const actor of this.actors.values()) {
+        const providers = await withTenantTransaction(actor, (tx) => tx.providerConnection.findMany({ where: { tenantId: actor.tenantId, enabled: true }, select: { id: true, lastModelSync: true } }));
+        for (const item of providers) {
+          try {
+            if (!item.lastModelSync || Date.now() - item.lastModelSync.getTime() > 86_400_000) await this.management.testConnection(actor, item.id);
+            const { provider, models, scope } = await this.load(actor, item.id);
+            const model = models.find((entry) => RETRY_STATES.includes(entry.verificationStatus) && entry.nextTestAt && entry.nextTestAt.getTime() <= Date.now() && this.testable(entry, provider));
+            if (model && scope) await this.runTest(actor, provider, model, scope);
+          } catch (error) {
+            process.stderr.write(`scheduled model test failed: ${code(error)}\n`);
+          }
+        }
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async checkModel(providerKey: string, modelKey: string, scope: { tenantId: string; projectId: string }, seesImages: boolean, freeRoute: boolean) {
     let limit: string | undefined;
     const checks: CapabilityCheck[] = [];
     let stopped: string | undefined;
     let sequence = 0;
     const request = (extra: Record<string, unknown>) => ({ providerKey, modelKey, operation: "CHAT", parameters: { max_tokens: 256 }, requestId: `verify-${Date.now()}-${sequence++}`, ...extra });
-    const call = (extra: Record<string, unknown>) => this.gateway.execute(request(extra), scope, undefined, { verification: true });
+    const call = (extra: Record<string, unknown>) => this.gateway.execute(request(extra), scope, undefined, { verification: true, freeRoute });
     const text = (result: { output?: unknown }) => (typeof result.output === "string" ? result.output : "");
     const check = async (capability: string, run: () => Promise<boolean>) => {
       if (stopped) { checks.push({ capability, status: "UNVERIFIED", detail: `not run after ${stopped}` }); return; }
@@ -87,7 +227,8 @@ export class ProviderVerificationService {
         const reason = code(error);
         limit = (error as { limitSource?: string }).limitSource ?? limit;
         if (STOP.has(reason)) stopped = reason;
-        checks.push({ capability, status: "FAILED", detail: reason, latencyMs: Date.now() - started });
+        const { httpStatus, retryAfterSeconds } = error as { httpStatus?: number; retryAfterSeconds?: number };
+        checks.push({ capability, status: "FAILED", detail: reason, latencyMs: Date.now() - started, ...(httpStatus ? { httpStatus } : {}), ...(retryAfterSeconds ? { retryAfterSeconds } : {}) });
       }
     };
     await check("TEXT_GENERATION", async () => text(await call({ messages: [{ role: "user", content: "Reply with the single word OK." }] })).trim().length > 0);
@@ -96,7 +237,7 @@ export class ProviderVerificationService {
       { role: "user", content: "What is my code word? Answer with the word only." },
     ] })).toUpperCase().includes(WORD));
     await check("STREAMING", async () => {
-      const events = await this.gateway.stream(request({ messages: [{ role: "user", content: "Count from 1 to 3." }] }), scope, undefined, { verification: true });
+      const events = await this.gateway.stream(request({ messages: [{ role: "user", content: "Count from 1 to 3." }] }), scope, undefined, { verification: true, freeRoute });
       let chunks = 0;
       let done = false;
       for await (const event of events) { if (event.type === "text") chunks += 1; if (event.type === "done") done = true; }

@@ -171,7 +171,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     MODEL_BLOCKED_BY_FREE_ONLY_POLICY: 409,
     MODEL_QUOTA_ENFORCEMENT_UNAVAILABLE: 409, MODEL_QUOTA_POLICY_REQUIRED: 409,
     FREE_QUOTA_EXCEEDED: 429, FREE_QUOTA_NOT_ENFORCEABLE: 409,
-    MODEL_NOT_AVAILABLE: 409, MODEL_PRIVACY_NOT_APPROVED: 409, MODEL_CAPABILITY_MISMATCH: 409,
+    MODEL_NOT_AVAILABLE: 409, MODEL_PRIVACY_NOT_APPROVED: 409, MODEL_NOT_FREE_VERIFIED: 409, MODEL_CAPABILITY_MISMATCH: 409,
     MODEL_OUTPUT_LIMIT_EXCEEDED: 400, MODEL_OPERATION_UNSUPPORTED: 400,
     PROVIDER_AUTHENTICATION_FAILED: 502, PROVIDER_RATE_LIMITED: 429, PROVIDER_ACCOUNT_CREDIT_REQUIRED: 503,
     PROVIDER_TIMEOUT: 504, PROVIDER_NETWORK_ERROR: 502,
@@ -835,6 +835,25 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     send(response, 200, await providerRuntime.verification.verify(actor, verifyMatch[1]!, input.models), requestId);
     return;
   }
+  if (path === "/api/v1/models/classification" && method === "GET") {
+    send(response, 200, { items: await providerRuntime.verification.overview(actor) }, requestId);
+    return;
+  }
+  const modelTestMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/models\/([^/]+)\/(test|tests)$/);
+  if (modelTestMatch && modelTestMatch[3] === "test" && method === "POST") {
+    send(response, 200, await providerRuntime.verification.testModel(actor, modelTestMatch[1]!, decodeURIComponent(modelTestMatch[2]!)), requestId);
+    return;
+  }
+  if (modelTestMatch && modelTestMatch[3] === "tests" && method === "GET") {
+    send(response, 200, { items: await providerRuntime.verification.history(actor, modelTestMatch[1]!, decodeURIComponent(modelTestMatch[2]!)) }, requestId);
+    return;
+  }
+  const freeRouteMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/free-route$/);
+  if (freeRouteMatch && method === "PUT") {
+    const input = z.object({ noChargeAccount: z.boolean() }).strict().parse(await readJson(request));
+    send(response, 200, await providers.setNoChargeAccount(actor, freeRouteMatch[1]!, input.noChargeAccount), requestId);
+    return;
+  }
   const providerActionMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/(test-connection|enable|disable|rotate-key|revoke-key)$/);
   if (providerActionMatch && method === "POST") {
     const [, providerId, action] = providerActionMatch;
@@ -1062,6 +1081,9 @@ if (require.main === module) {
   const port = Number(process.env.API_PORT ?? 3000);
   const host = process.env.API_HOST ?? "127.0.0.1";
   const server = createApiServer();
+  // Models that failed for a temporary reason are tried again after their back-off. 0 turns this off.
+  const retestMinutes = Number(process.env.RAWAQ_RETEST_MINUTES ?? 15);
+  if (retestMinutes > 0) setInterval(() => { void providerRuntime.verification.retestDue(); }, retestMinutes * 60_000).unref();
   server.listen(port, host, () => process.stdout.write(`RawaQ AI API listening on http://${host}:${port}\n`));
   const shutdown = () => server.close(async () => { await disconnectDatabase(); process.exit(0); });
   process.on("SIGINT", shutdown);

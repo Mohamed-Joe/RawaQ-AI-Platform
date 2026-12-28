@@ -942,6 +942,18 @@ model ProviderModel {
   privacyApproved Boolean @default(false)
   officialDocumentationUrl String?
   lastVerifiedAt DateTime?
+  availabilityStatus String @default("unverified")
+  accessStatus String @default("unknown")
+  pricingStatus String @default("unverified")
+  freeEligibility String @default("not_eligible_until_verified")
+  executionStatus String @default("blocked")
+  verificationStatus String @default("not_tested")
+  capabilityStatus Json @default("{}")
+  lastTestedAt DateTime?
+  lastFailureCode String?
+  failureCount Int @default(0)
+  nextTestAt DateTime?
+  testResults ModelTestResult[]
   metadata Json @default("{}")
   enabled Boolean @default(false)
   visible Boolean @default(true)
@@ -1197,4 +1209,23 @@ model ActionApproval {
   @@index([tenantId, projectId, status, createdAt])
   @@index([tenantId, projectId, roleKey, actionKey, payloadHash])
   @@map("action_approvals")
+}
+
+model ModelTestResult {
+  id String @id @default(cuid())
+  tenantId String @map("tenant_id") @db.Uuid
+  providerModelId String @map("provider_model_id")
+  testedAt DateTime @default(now()) @map("tested_at")
+  success Boolean
+  category String?
+  errorCode String? @map("error_code")
+  httpStatus Int? @map("http_status")
+  latencyMs Int? @map("latency_ms")
+  retryable Boolean @default(false)
+  pricingStatus String @map("pricing_status")
+  previousPricingStatus String @map("previous_pricing_status")
+  checks Json @default("[]")
+  model ProviderModel @relation(fields: [providerModelId], references: [id], onDelete: Cascade)
+  @@index([tenantId, providerModelId, testedAt], map: "model_test_results_model_idx")
+  @@map("model_test_results")
 }

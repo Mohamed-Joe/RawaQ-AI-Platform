@@ -59,6 +59,7 @@ export class PrismaProviderRepository implements ProviderRepository {
         privacyApproved: true,
         billingMode: true,
         freeTierStatus: true,
+        freeEligibility: true,
         inputPricePerMillion: true,
         outputPricePerMillion: true,
         contextWindow: true,
@@ -73,6 +74,7 @@ export class PrismaProviderRepository implements ProviderRepository {
       capabilities: Array.isArray(model.capabilities)
         ? model.capabilities.filter((value): value is string => typeof value === "string")
         : [],
+      freeEligibility: model.freeEligibility,
       billingMode: model.billingMode as ProviderRecord["billingMode"],
       freeTierStatus: model.freeTierStatus as ProviderRecord["freeTierStatus"],
     };

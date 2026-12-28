@@ -39,7 +39,8 @@ export class PrismaModelRepository implements ModelRepository {
       },
       });
       return {
-        models: rows.map(mapModel),
+        // A free model is offered only after a real answer on record; self-hosted and paid models keep their own rules.
+        models: rows.filter((row) => row.billingMode === "SELF_HOSTED" || row.billingMode === "PAY_PER_TOKEN" || row.freeEligibility === "eligible").map(mapModel),
         freeModelsEnabled: policy.freeModelsEnabled === true,
         localModelsEnabled: platform?.localModelsEnabled === true,
         platformFreeModelsEnabled: platform?.freeModelsEnabled === true,

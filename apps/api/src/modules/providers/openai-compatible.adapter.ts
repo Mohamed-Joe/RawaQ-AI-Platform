@@ -228,7 +228,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       throw new Error("PROVIDER_NETWORK_ERROR", { cause: error });
     }
 
-    if (status < 200 || status >= 300) throw statusError(status, this.baseUrl.hostname, responseBody);
+    if (status < 200 || status >= 300) throw statusError(status, this.baseUrl.hostname, responseBody, responseHeaders);
 
     let parsed: unknown;
     try {
@@ -280,8 +280,9 @@ function rateLimitSource(body: string): RateLimitSource {
   if (text.includes("free-models-per-min")) return "ACCOUNT_MINUTE";
   return text.includes("upstream") ? "UPSTREAM" : "UNSPECIFIED";
 }
-function statusError(status: number, host: string, body: string): Error {
-  const error = new Error(statusErrorCode(status, host, body));
+function statusError(status: number, host: string, body: string, headers: Record<string, unknown> = {}): Error {
+  const retryAfter = Number(headers["retry-after"]);
+  const error = Object.assign(new Error(statusErrorCode(status, host, body)), { httpStatus: status, ...(retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}) });
   return status === 429 ? Object.assign(error, { limitSource: rateLimitSource(body) }) : error;
 }
 

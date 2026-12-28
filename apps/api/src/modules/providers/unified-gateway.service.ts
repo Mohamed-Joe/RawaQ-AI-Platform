@@ -9,7 +9,7 @@ import type {
 } from "./provider.types";
 import { ProviderAdapterRegistry } from "./provider-adapter.registry";
 import { isLocalAggregatorProviderKey } from "./provider-ecosystem.schemas";
-import { isQuotaLimited, modelTier, parseQuotaPolicy } from "./model-tier";
+import { isPaidModel, isQuotaLimited, modelTier, parseQuotaPolicy } from "./model-tier";
 import { DenyFreeQuotaGuard, type FreeQuotaGuard } from "./free-quota.guard";
 import { costOf, DenyPaidSpendGuard, type PaidSpendGuard } from "../billing/paid-spend.guard";
 
@@ -50,7 +50,7 @@ export class FreeOnlyProviderPolicy implements ProviderCostPolicy {
  * Set only by server code, never read from a request. Verification tests a free model before the user enables
  * it (or the provider) and before its capabilities are known; tier, quota and cost rules still apply.
  */
-export interface GatewayCallOptions { verification?: boolean }
+export interface GatewayCallOptions { verification?: boolean; freeRoute?: boolean }
 
 export class UnifiedGatewayService {
   constructor(
@@ -88,7 +88,11 @@ export class UnifiedGatewayService {
     }
     // The request's tier and the model's tier must match; there is no fallback across them.
     const paid = input.tier === "PAID";
-    if (modelTier(model) !== input.tier) throw new Error(paid ? "MODEL_NOT_IN_PAID_TIER" : "MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
+    // `freeRoute` is set only by verification, for an account the owner declared unable to be charged.
+    const probing = Boolean(options.verification && options.freeRoute && !isPaidModel(model));
+    if (modelTier(model) !== input.tier && !probing) throw new Error(paid ? "MODEL_NOT_IN_PAID_TIER" : "MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
+    // Free execution needs a real answer on record; only self-hosted models run without one.
+    if (!paid && !options.verification && model.billingMode !== "SELF_HOSTED" && model.freeEligibility !== "eligible") throw new Error("MODEL_NOT_FREE_VERIFIED");
     const requiredCapability: Record<string, string[]> = {
       CHAT: ["TEXT_GENERATION"],
       STRUCTURED: ["STRUCTURED_OUTPUT"],

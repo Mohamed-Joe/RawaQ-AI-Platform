@@ -540,6 +540,19 @@ export class ProviderManagementService {
     });
   }
 
+  /** The owner states that this account has no payment method or credit, so no request can be charged. */
+  async setNoChargeAccount(actor: ProviderManagerActor, providerId: string, noChargeAccount: boolean) {
+    await this.authorize(actor, "platform.manage");
+    return withTenantTransaction(actor, async (tx) => {
+      const provider = await tx.providerConnection.findFirst({ where: { id: providerId, tenantId: actor.tenantId }, select: { metadata: true } });
+      if (!provider) throw new Error("PROVIDER_NOT_FOUND");
+      const metadata = provider.metadata && typeof provider.metadata === "object" && !Array.isArray(provider.metadata) ? provider.metadata : {};
+      await tx.providerConnection.update({ where: { id: providerId }, data: { metadata: toPrismaJson({ ...metadata, noChargeAccount }) } });
+      await recordAudit(tx, actor, "PROVIDER_NO_CHARGE_DECLARED", providerId, { noChargeAccount });
+      return { noChargeAccount };
+    });
+  }
+
   async testConnection(actor: ProviderManagerActor, providerId: string) {
     await this.authorize(actor, "provider.manage");
     const provider = await withTenantTransaction(actor, (tx) => tx.providerConnection.findFirst({
@@ -676,6 +689,20 @@ export class ProviderManagementService {
         }
       }
     });
+    if (available && discoveredModels.length) {
+      await withTenantTransaction(actor, async (tx) => {
+        const listed = new Set(discoveredModels);
+        for (const model of await tx.providerModel.findMany({ where: { providerId }, select: { id: true, modelId: true, metadata: true } })) {
+          const metadata = model.metadata && typeof model.metadata === "object" && !Array.isArray(model.metadata) ? model.metadata as Record<string, unknown> : {};
+          if (listed.has(model.modelId)) {
+            if (metadata.listed !== true) await tx.providerModel.update({ where: { id: model.id }, data: { metadata: toPrismaJson({ ...metadata, listed: true }) } });
+          } else if (metadata.listed === true) {
+            // It was listed before and is gone: kept for its history, but not run.
+            await tx.providerModel.update({ where: { id: model.id }, data: { availabilityStatus: "unavailable", executionStatus: "blocked", freeEligibility: "not_eligible_until_verified" } });
+          }
+        }
+      });
+    }
     return {
       available,
       latencyMs: Date.now() - started,

@@ -21,6 +21,8 @@ function standInProvider() {
       response.setHeader("content-type", "application/json");
       if (request.url.endsWith("/models")) return response.end(JSON.stringify({ object: "list", data: MODELS.map((id) => ({ id, object: "model" })) }));
       const input = JSON.parse(body || "{}");
+      if (input.model === "stand-in-broke") { response.statusCode = 402; return response.end("{}"); }
+      if (input.model === "stand-in-busy") { response.statusCode = 429; response.setHeader("retry-after", "3600"); return response.end("{}"); }
       const good = input.model === "stand-in-good";
       const last = input.messages.at(-1);
       let message = { role: "assistant", content: "OK" };
@@ -104,6 +106,37 @@ test("verify runs each capability for real and records only what worked", { time
     const [added] = (await api("GET", "/api/v1/providers")).items;
     const { items } = await api("GET", `/api/v1/providers/${added.id}/models`);
     assert.ok(items.every((model) => !model.enabled));
+
+    // Classification: only a real answer on a free route makes a model usable.
+    const root = `/api/v1/providers/${added.id}`;
+    const define = (modelId, billing) => api("POST", `${root}/models`, { modelId, displayName: modelId, capabilities: ["TEXT_GENERATION"], privacyApproved: true, contextWindow: 8192, maxOutputTokens: 1000, inputModalities: ["text"], outputModalities: ["text"], officialDocumentationUrl: "https://example.com/models", ...billing });
+    const free = { billingMode: "FREE", freeTierStatus: "VERIFIED_FREE" };
+    for (const id of ["stand-in-new", "stand-in-broke", "stand-in-busy"]) await define(id, free);
+    await define("stand-in-unpriced", { billingMode: "UNKNOWN", freeTierStatus: "UNKNOWN" });
+    await api("PUT", "/api/v1/model-policies", { freeModelsEnabled: true });
+    await json("providers", "enable", "stand-in");
+    await api("POST", `${root}/models/stand-in-new/enable`, {});
+    const ask = () => rawaq("--model", "stand-in/stand-in-new", "--no-tools", "-p", "hi");
+    await assert.rejects(ask(), /MODEL_NOT_FREE_VERIFIED|No free model is ready/i);
+    const run = (id) => api("POST", `${root}/models/${id}/test`, {});
+    const fresh = await run("stand-in-new");
+    assert.deepEqual([fresh.pricingStatus, fresh.freeEligibility, fresh.verificationStatus], ["free_verified", "eligible", "live_verified"]);
+    assert.match(await ask(), /1 2 3/);
+    const broke = await run("stand-in-broke");
+    assert.deepEqual([broke.pricingStatus, broke.freeEligibility], ["paid_verified", "not_eligible"]);
+    const busy = await run("stand-in-busy");
+    assert.deepEqual([busy.pricingStatus, busy.freeEligibility, busy.availabilityStatus, busy.verificationStatus], ["unverified", "not_eligible_until_verified", "temporarily_unavailable", "rate_limited"]);
+    const [attempt] = (await api("GET", `${root}/models/stand-in-busy/tests`)).items;
+    assert.deepEqual([attempt.category, attempt.httpStatus, attempt.retryable], ["RATE_LIMITED", 429, true]);
+    await assert.rejects(run("stand-in-unpriced"), /BLOCKED_BY_FREE_ONLY|free.only/i);
+    await api("PUT", `${root}/free-route`, { noChargeAccount: true });
+    assert.equal((await run("stand-in-unpriced")).freeEligibility, "eligible");
+    const [state] = (await api("GET", "/api/v1/models/classification")).items;
+    const seen = Object.fromEntries(state.models.map((m) => [m.modelId, m]));
+    assert.equal(seen["stand-in-unpriced"].billingMode, "FREE_LIMITED");
+    assert.equal(seen["stand-in-broke"].billingMode, "CREDITS");
+    assert.ok(seen["stand-in-busy"].nextTestAt && Date.parse(seen["stand-in-busy"].nextTestAt) - Date.now() > 3500_000, "Retry-After is respected");
+    assert.equal(state.paidVerified, 1);
   } finally {
     await rawaq("stop").catch(() => {});
     provider.close();

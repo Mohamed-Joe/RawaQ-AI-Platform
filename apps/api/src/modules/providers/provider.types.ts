@@ -33,6 +33,7 @@ export interface ProviderModelRecord {
   outputPricePerMillion: number | null;
   contextWindow: number | null;
   maxOutputTokens: number | null;
+  freeEligibility?: string;
 }
 
 export interface ProviderRequestScope {

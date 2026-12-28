@@ -1,3 +1,4 @@
+import { renderModelStatus } from "../model-status.js";
 import { providerLogo } from "../logo-chip.js";
 import { generatedMark } from "../provider-identity.js";
 import { S, apiRequest, brandMark, content, escapeHtml, openAuth, providerTypesByKey, renderSection, showToast, t } from "../core.js";
@@ -42,13 +43,16 @@ export async function renderModels() {
       const rows = cards.filter((x) => x.rateLimits?.quota).map((x) => `<li><strong>${escapeHtml(x.displayName || x.modelId)}</strong><small>${escapeHtml(x.providerName)} · ${x.enabled ? "On" : "Off"}</small><span>${Object.entries(x.rateLimits.quota).map(([k, v]) => { const u = used.get(`${x.modelId}|${k}`); return `${u ? u.used : 0} of ${v} requests ${names[k] || k}`; }).join(" · ")}</span></li>`).join("");
       const usedRows = (warnings?.used || []).length ? `<ul class="st-list used-list">${warnings.used.map((u) => `<li class="used-row">${providerLogo(u.provider, 32)}<div><strong>${escapeHtml(u.model)}</strong><small>${escapeHtml(u.provider)}</small></div><span>${u.requests} request${u.requests === 1 ? "" : "s"} · ${u.inputTokens + u.outputTokens} tokens · last ${escapeHtml(String(u.lastUsedAt || "").replace("T", " ").slice(0, 16))}</span></li>`).join("")}</ul>` : "<p class=\"lv-note\">No model has served a request yet.</p>";
       const tabs = document.createElement("div");
-      tabs.innerHTML = `<nav class="ag-tabs" role="tablist"><button type="button" role="tab" class="ag-tab active" data-mt="free">Free models</button><button type="button" role="tab" class="ag-tab" data-mt="usage">Usage and limits</button></nav><div id="mdl-usage" class="hidden"><h3>Models used</h3>${usedRows}<h3>Free limits</h3><ul class="st-list">${rows || "<li>No limits recorded yet.</li>"}</ul></div>`;
+      tabs.innerHTML = `<nav class="ag-tabs" role="tablist"><button type="button" role="tab" class="ag-tab active" data-mt="free">Free models</button><button type="button" role="tab" class="ag-tab" data-mt="usage">Usage and limits</button><button type="button" role="tab" class="ag-tab" data-mt="status">Status and tests</button></nav><div id="mdl-usage" class="hidden"><h3>Models used</h3>${usedRows}<h3>Free limits</h3><ul class="st-list">${rows || "<li>No limits recorded yet.</li>"}</ul></div>`;
       section.prepend(tabs);
       const body = [...section.children].filter((el) => el !== tabs);
       tabs.querySelectorAll("[data-mt]").forEach((b) => b.addEventListener("click", () => {
-        const usage = b.dataset.mt === "usage";
+        const usage = b.dataset.mt === "usage", status = b.dataset.mt === "status";
+        let panel = section.querySelector("#mdl-status");
+        if (status && !panel) { panel = document.createElement("div"); panel.id = "mdl-status"; section.append(panel); renderModelStatus(panel); }
+        panel?.classList.toggle("hidden", !status);
         tabs.querySelectorAll("[data-mt]").forEach((x) => x.classList.toggle("active", x === b));
-        body.forEach((el) => el.classList.toggle("hidden", usage)); tabs.querySelector("#mdl-usage").classList.toggle("hidden", !usage);
+        body.forEach((el) => el.classList.toggle("hidden", usage || status)); tabs.querySelector("#mdl-usage").classList.toggle("hidden", !usage);
       }));
     }
     if (cards.length) {
