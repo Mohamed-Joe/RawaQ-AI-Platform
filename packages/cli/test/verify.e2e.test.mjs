@@ -68,6 +68,18 @@ test("verify runs each capability for real and records only what worked", { time
     assert.deepEqual(result("stand-in-good"), { TEXT_GENERATION: "VERIFIED", MULTI_TURN: "VERIFIED", STREAMING: "VERIFIED", STRUCTURED_OUTPUT: "VERIFIED", TOOL_CALLING: "VERIFIED", VISION: "UNVERIFIED" });
     assert.deepEqual(result("stand-in-plain"), { TEXT_GENERATION: "VERIFIED", MULTI_TURN: "FAILED", STREAMING: "VERIFIED", STRUCTURED_OUTPUT: "FAILED", TOOL_CALLING: "FAILED", VISION: "UNVERIFIED" });
 
+    // The same providers and models from the terminal, as JSON.
+    const json = async (...args) => JSON.parse(await rawaq(...args, "--json"));
+    assert.deepEqual((await json("providers", "list")).map((p) => p.key), ["stand-in"]);
+    assert.equal((await json("providers", "discover", "stand-in")).length, 2);
+    assert.equal((await json("providers", "enable", "stand-in")).status, "ACTIVE");
+    assert.deepEqual((await json("models", "list")).map((m) => m.modelId).sort(), MODELS);
+    assert.equal((await json("models", "enable", "stand-in", "stand-in-good")).enabled, true);
+    assert.equal((await json("models", "show", "stand-in", "stand-in-good")).enabled, true);
+    await json("models", "disable", "stand-in", "stand-in-good");
+    assert.equal((await json("providers", "disable", "stand-in")).status, "DISABLED");
+    await assert.rejects(rawaq("providers", "show", "missing"), /No provider with key/);
+
     // Verification never enables a model by itself.
     const [added] = (await api("GET", "/api/v1/providers")).items;
     const { items } = await api("GET", `/api/v1/providers/${added.id}/models`);

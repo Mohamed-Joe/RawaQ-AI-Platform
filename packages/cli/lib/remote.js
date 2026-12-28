@@ -281,4 +281,56 @@ export async function verify(args) {
   }
 }
 
+const providerList = async () => (await api("GET", "/api/v1/providers")).items;
+async function providerByKey(key) {
+  const found = (await providerList()).find((p) => p.key === key);
+  if (!found) throw new CliError(key ? `No provider with key '${key}'.` : "Name a provider key (see: rawaq providers list).", 2);
+  return found;
+}
+const modelsOf = async (p) => (await api("GET", `/api/v1/providers/${encodeURIComponent(p.id)}/models`)).items;
+const modelLine = (p, m) => `${p.key}  ${m.modelId}  ${m.enabled ? "enabled" : "disabled"}  ${m.freeTierStatus}  ${m.availability ?? "UNKNOWN"}`;
+
+/** rawaq providers list|show|test|discover|enable|disable. Keys are added in the web console, never on a command line. */
+export async function providers(args) {
+  const json = args.includes("--json");
+  const [action = "list", key] = args.filter((a) => a !== "--json");
+  const print = (value, lines) => out(json ? JSON.stringify(value, null, 2) : lines.join("\n"));
+  const line = (p) => `${p.key}  ${p.displayName}  ${p.status}  ${p.baseUrl}`;
+  if (action === "list") { const items = await providerList(); return print(items, items.length ? items.map(line) : ["No providers are configured yet."]); }
+  if (!["show", "test", "discover", "enable", "disable"].includes(action)) throw new CliError("Usage: rawaq providers list|show|test|discover|enable|disable [provider] [--json]", 2);
+  const p = await providerByKey(key);
+  if (action === "show") { const models = await modelsOf(p); return print({ ...p, models }, [line(p), ...models.map((m) => modelLine(p, m))]); }
+  if (action === "enable" || action === "disable") {
+    // Enabling requires a connection test from the last five minutes.
+    if (action === "enable") await api("POST", `/api/v1/providers/${encodeURIComponent(p.id)}/test-connection`, {});
+    const updated = await api("POST", `/api/v1/providers/${encodeURIComponent(p.id)}/${action}`, {});
+    return print(updated, [`${p.key}: ${updated.status}`]);
+  }
+  // The connection test is also the discovery: it lists the provider's models and records them.
+  const result = await api("POST", `/api/v1/providers/${encodeURIComponent(p.id)}/test-connection`, {});
+  if (!result.available) process.exitCode = 1;
+  if (action === "test") return print(result, [`${p.key}: ${result.available ? "reachable" : `failed ${result.errorCode ?? ""}`}`]);
+  const models = await modelsOf(p);
+  return print(models, result.available ? [`${p.key}: ${models.length} model(s)`, ...models.map((m) => modelLine(p, m))] : [`${p.key}: discovery failed ${result.errorCode ?? ""}`]);
+}
+
+/** rawaq models list|show|enable|disable. */
+export async function models(args) {
+  const json = args.includes("--json");
+  const [action = "list", key, modelId] = args.filter((a) => a !== "--json");
+  const print = (value, lines) => out(json ? JSON.stringify(value, null, 2) : lines.join("\n"));
+  if (action === "list") {
+    const rows = [];
+    for (const p of key ? [await providerByKey(key)] : await providerList()) for (const m of await modelsOf(p)) rows.push({ provider: p.key, ...m });
+    return print(rows, rows.length ? rows.map((m) => modelLine({ key: m.provider }, m)) : ["No models recorded yet. Run: rawaq providers discover <provider>"]);
+  }
+  if (!["show", "enable", "disable"].includes(action) || !modelId) throw new CliError("Usage: rawaq models list [provider] | show|enable|disable <provider> <model> [--json]", 2);
+  const p = await providerByKey(key);
+  const model = (await modelsOf(p)).find((m) => m.modelId === modelId);
+  if (!model) throw new CliError(`No model '${modelId}' on ${p.key}.`, 2);
+  if (action === "show") return print({ provider: p.key, ...model }, [modelLine(p, model), `capabilities: ${(model.capabilities ?? []).join(", ") || "none recorded"}`]);
+  await api("POST", `/api/v1/providers/${encodeURIComponent(p.id)}/models/${encodeURIComponent(modelId)}/${action}`, {});
+  return print({ provider: p.key, modelId, enabled: action === "enable" }, [`${p.key} ${modelId}: ${action}d`]);
+}
+
 export { api as sessionApi, ask as askLine, loadSession };
