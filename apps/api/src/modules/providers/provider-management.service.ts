@@ -600,7 +600,11 @@ export class ProviderManagementService {
       if (available) {
         for (const modelId of discoveredModels) {
           const pricing = listedPricing.get(modelId) ?? "UNKNOWN";
-          const classification = pricing === "FREE" ? { billingMode: "FREE", freeTierStatus: "VERIFIED_FREE" } as const
+          // A provider the owner declared self-hosted runs on their own machine. Names that a local server
+          // forwards to a hosted cloud are excluded, because nothing proves those are free.
+          const selfHosted = provider.providerType === "LOCAL_OPENAI_COMPATIBLE" && provider.billingMode === "SELF_HOSTED" && !/[:-]cloud\b/i.test(modelId);
+          const classification = selfHosted ? { billingMode: "SELF_HOSTED", freeTierStatus: "UNKNOWN" } as const
+            : pricing === "FREE" ? { billingMode: "FREE", freeTierStatus: "VERIFIED_FREE" } as const
             : pricing === "PAID" ? { billingMode: "PAY_PER_TOKEN", freeTierStatus: "PAID" } as const
               : { billingMode: "UNKNOWN", freeTierStatus: "UNKNOWN" } as const;
           await tx.providerModel.upsert({
@@ -618,6 +622,17 @@ export class ProviderManagementService {
             update: pricing === "PAID" ? { ...classification, enabled: false, availability: "UNKNOWN" } : {},
           });
           // OpenRouter publishes size, modalities and the free-model limits. Fill them in once, so the owner has nothing to type.
+          // Self-hosted models are usable without paperwork: data stays on this machine. The limits are
+          // conservative defaults that the owner can raise.
+          if (selfHosted) {
+            await tx.providerModel.updateMany({
+              where: { providerId, modelId, privacyApproved: false, billingMode: "SELF_HOSTED", contextWindow: null },
+              data: {
+                contextWindow: 8192, maxOutputTokens: 2048, inputModalities: ["text"], outputModalities: ["text"],
+                capabilities: toPrismaJson(["TEXT_GENERATION"]), officialDocumentationUrl: provider.baseUrl, privacyApproved: true,
+              },
+            });
+          }
           const meta = listedMeta.get(modelId);
           if (provider.key === "openrouter" && pricing === "FREE" && meta?.contextLength && meta.maxOutput) {
             await tx.providerModel.updateMany({

@@ -22,10 +22,10 @@
   },
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --publish never",
-    "dist:win": "electron-builder --win nsis --x64 --publish never",
-    "dist:mac": "electron-builder --mac dmg zip --universal --publish never",
-    "dist:linux": "electron-builder --linux AppImage deb rpm --x64 --publish never"
+    "dist": "node build-installer.cjs",
+    "dist:win": "node build-installer.cjs --win nsis --x64",
+    "dist:mac": "node build-installer.cjs --mac dmg zip --universal",
+    "dist:linux": "node build-installer.cjs --linux AppImage deb rpm --x64"
   },
   "dependencies": {
     "electron": "45.6.0",

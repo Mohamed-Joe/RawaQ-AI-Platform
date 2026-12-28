@@ -41,10 +41,10 @@ function parseChatArgs(args) {
 
 // One-time setup: sign in, choose a project and create a project key for the terminal (shown once, stored privately).
 async function setup(base) {
-  if (!process.stdin.isTTY) throw new CliError("Not set up yet. Run 'rawaq' once in an interactive terminal.", 2);
   if ((await remote.loadSession()) && !(await remote.sessionApi("GET", "/api/v1/projects?limit=1").then(() => true, () => false))) await remote.localSignIn();
   if (!(await remote.loadSession())) {
     if (await remote.localSignIn()) out(c.dim("Signed in automatically as this computer's owner. Creating a key for this terminal..."));
+    else if (!process.stdin.isTTY) throw new CliError("Not set up yet. Run 'rawaq' once in an interactive terminal.", 2);
     else { out(`\n${c.bold("First run")}: sign in once with your owner username and password so this terminal can get its own key.\n`); await remote.login([]); }
   }
   const projects = (await remote.sessionApi("GET", "/api/v1/projects?limit=100")).items ?? [];
@@ -53,7 +53,7 @@ async function setup(base) {
     projects.push(await remote.sessionApi("POST", "/api/v1/projects", { name: "Terminal", key: "TERMINAL", description: "Created by the rawaq terminal for chat." }));
   }
   let project = projects[0];
-  if (projects.length > 1) {
+  if (projects.length > 1 && process.stdin.isTTY) {
     projects.forEach((p, i) => out(`  ${i + 1}. ${p.name ?? p.id}`));
     project = projects[Number(await remote.askLine("Project number: ")) - 1];
     if (!project) throw new CliError("Cancelled.", 2);
@@ -118,15 +118,25 @@ export async function providersCheck() { const providers = await refreshProvider
 
 async function streamChat({ state, model, messages, tools, signal, onText }) {
   let res;
+  let offered = tools;
   const post = () => fetch(`${state.base}/v1/chat/completions`, {
     method: "POST", signal, headers: { "content-type": "application/json", authorization: `Bearer ${state.key}` },
-    body: JSON.stringify({ model, messages, stream: true, ...(tools.length ? { tools } : {}) })
+    body: JSON.stringify({ model, messages, stream: true, ...(offered.length ? { tools: offered } : {}) })
   });
   try {
     res = await post();
     if (res.status === 404 || res.status === 409) {
       const peek = await res.clone().json().catch(() => ({}));
       if (/NO_COMPATIBLE_MODEL/.test(peek.error?.message ?? peek.message ?? "") && (await refreshProviders()).some((x) => x.available)) res = await post();
+    }
+    // A free model without tool support can still answer in text. Say so instead of failing.
+    if ((res.status === 404 || res.status === 409) && offered.length) {
+      const peek = await res.clone().json().catch(() => ({}));
+      if (/NO_COMPATIBLE_MODEL/.test(peek.error?.message ?? peek.message ?? "")) {
+        offered = [];
+        res = await post();
+        if (res.ok) process.stderr.write("This model cannot use tools, so it answers in text only (no file or command actions).\n");
+      }
     }
   } catch (error) {
     if (signal.aborted) throw error;
@@ -251,7 +261,13 @@ const PASSTHROUGH = {
 
 export async function chat(args) {
   const opts = parseChatArgs(args);
-  if (!(await commands.isRunning?.())) { out(c.dim("Starting the platform...")); await commands.start([]); }
+  if (!(await commands.isRunning())) {
+    // Start-up messages go to stderr in print mode so scripts only receive the reply.
+    const write = process.stdout.write.bind(process.stdout);
+    if (opts.print !== null) process.stdout.write = process.stderr.write.bind(process.stderr);
+    try { out(c.dim("Starting the platform...")); await commands.start(["--no-open"]); }
+    finally { process.stdout.write = write; }
+  }
   const state = await credentials();
   const model = opts.model ?? state.model ?? "auto";
   const cwd = process.cwd();
@@ -261,7 +277,14 @@ export async function chat(args) {
     if (!process.stdin.isTTY) prompt = `${prompt}\n${await new Promise((done) => { let t = ""; process.stdin.on("data", (d) => { t += d; }).on("end", () => done(t)); })}`.trim();
     if (!prompt) throw new CliError('Usage: rawaq -p "your question"', 2);
     const ctx = { state, model, cwd, plain: true, tools: opts.tools ? READ_ONLY_TOOLS : [], approve: async () => false, messages: [{ role: "system", content: systemPrompt(cwd, opts.tools) }] };
+    ctx.id = randomBytes(5).toString("hex");
+    if (opts.resume) {
+      const saved = (await listSessions(state.projectId)).find((s) => opts.resume === "latest" || s.id === opts.resume);
+      if (!saved) throw new CliError("No saved conversation found.", 2);
+      ctx.id = saved.id; ctx.messages.push(...saved.messages);
+    }
     await runTurn(ctx, prompt);
+    await saveSession(ctx);
     return;
   }
 

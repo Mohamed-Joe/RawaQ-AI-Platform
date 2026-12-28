@@ -45,7 +45,7 @@ const ProviderDefinitionFieldsSchema = z.object({
   apiVersion: z.string().max(80).optional(),
   customHeaders: z.record(z.string(), z.string())
     .refine((headers) => Object.keys(headers).every((key) => !/(authorization|api[-_]?key|token|secret)/i.test(key)),
-      "Authentication headers must be stored as encrypted secrets"),
+      "Authentication headers must be stored as encrypted secrets").default({}),
   metadata: z.record(z.string(), z.unknown()).default({}),
   pricingMetadata: z.record(z.string(), z.unknown()).default({}),
   privacyMetadata: z.record(z.string(), z.unknown()).default({}),

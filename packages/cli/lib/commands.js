@@ -11,7 +11,7 @@ import {
 import { assertSafeApplicationRole, clientGenerated, createBackup, generateClient, inspectRole, migrateDeploy, provisionApplicationRole, restoreBackup, toolExists } from "./db.js";
 import { runSupervisor, startSupervisor, stopSupervisor, supervisorStatus } from "./supervisor.js";
 import { banner } from "./ui.js";
-import { backupEmbedded, provisionEmbedded, restoreEmbedded, startEmbedded, stopEmbedded } from "./embedded-db.js";
+import { backupEmbedded, rootClusterHome, provisionEmbedded, restoreEmbedded, startEmbedded, stopEmbedded } from "./embedded-db.js";
 
 const out = (text = "") => process.stdout.write(`${text}\n`);
 
@@ -196,11 +196,6 @@ export async function openConsole(args = []) {
   } else {
     out(`Opened ${webUrl(config)} in your browser. The sign-in link works once and expires in one minute; run 'rawaq open' for a new one.`);
   }
-}
-
-// Used by the terminal chat so a first run needs no separate install or start command.
-export async function ensureStarted() {
-  if (!(await readConfig()) || !(await supervisorStatus()).running) await start(["--no-open"]);
 }
 
 export async function start(args = []) {
@@ -432,6 +427,8 @@ export async function uninstall(args) {
   if ((await readConfig())?.DB_MODE === "embedded") await stopEmbedded();
   if (f.purge) {
     if (f.yes !== true && (await prompt(`Delete ALL local data in ${dataDir()} (config, keys, logs, backups)? Type DELETE: `)) !== "DELETE") throw new CliError("Cancelled.", 2);
+    const clusterHome = rootClusterHome();
+    if (clusterHome) await rm(clusterHome, { recursive: true, force: true });
     await rm(dataDir(), { recursive: true, force: true });
     out("Local data deleted, including the bundled database if one was used. External PostgreSQL databases were not touched.");
   } else out(`Configuration, backups and logs kept in ${dataDir()} (use --purge to delete). The PostgreSQL database is never dropped.`);

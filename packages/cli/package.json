@@ -46,7 +46,7 @@
     "build": "node scripts/build-app.mjs",
     "prepack": "node scripts/build-app.mjs",
     "postinstall": "node bin/rawaq.js about || true",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "author": {
     "name": "Mr. Joe",

@@ -1,9 +1,9 @@
 // Private PostgreSQL cluster that ships with the package, so a first install needs no database setup.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { chownSync, cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { chmod, copyFile, cp, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { dirname, join } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
 import { CliError, ensureDirs, paths } from "./core.js";
 import { createDatabase, provisionApplicationRole } from "./db.js";
 
@@ -15,17 +15,59 @@ function platformPackage() {
   return `@embedded-postgres/${os}-${process.arch}`;
 }
 
-async function binaries() {
-  try { return await import(platformPackage()); } catch {
-    throw new CliError(`No bundled database for ${process.platform}/${process.arch}. Use: rawaq install --database-url <PostgreSQL URL>`, 2);
-  }
+// PostgreSQL refuses to run as root. On Linux, root installs run it as a dedicated system account
+// with no login shell, in /var/lib (that account cannot traverse /root).
+const SERVICE_USER = "rawaq-pg";
+const asRoot = () => process.platform === "linux" && process.getuid?.() === 0;
+
+function rootHome() {
+  return join(process.env.RAWAQ_PG_HOME || "/var/lib/rawaq-pg", createHash("sha256").update(paths().root).digest("hex").slice(0, 12));
 }
 
-export function clusterDir() { return join(paths().root, "postgres"); }
+let account;
+function serviceAccount() {
+  if (account) return account;
+  const id = (flag) => spawnSync("id", [flag, SERVICE_USER], { encoding: "utf8" });
+  if (id("-u").status !== 0) {
+    spawnSync("useradd", ["--system", "--user-group", "--no-create-home", "--shell", "/usr/sbin/nologin", SERVICE_USER], { stdio: "ignore" });
+    if (id("-u").status !== 0) throw new CliError(`Could not create the unprivileged '${SERVICE_USER}' account for the database. Run RawaQ as a normal user, or use --database-url.`, 2);
+  }
+  account = { uid: Number(id("-u").stdout), gid: Number(id("-g").stdout) };
+  return account;
+}
+
+async function binaries() {
+  let found;
+  try { found = await import(platformPackage()); } catch {
+    throw new CliError(`No bundled database for ${process.platform}/${process.arch}. Use: rawaq install --database-url <PostgreSQL URL>`, 2);
+  }
+  if (!asRoot()) return found;
+  // The package may live somewhere the service account cannot read, so root keeps a root-owned copy.
+  const runtime = join(rootHome(), "runtime");
+  if (!existsSync(join(runtime, "bin", "postgres"))) {
+    mkdirSync(rootHome(), { recursive: true, mode: 0o755 });
+    cpSync(dirname(dirname(found.postgres)), runtime, { recursive: true, dereference: true });
+    spawnSync("chmod", ["-R", "a+rX,go-w", runtime], { stdio: "ignore" });
+    spawnSync("chmod", ["a+rx", dirname(rootHome()), rootHome()], { stdio: "ignore" });
+  }
+  const bin = (name) => join(runtime, "bin", name);
+  return { pg_ctl: bin("pg_ctl"), initdb: bin("initdb"), postgres: bin("postgres") };
+}
+
+export function clusterDir() { return asRoot() ? join(rootHome(), "data") : join(paths().root, "postgres"); }
+export function rootClusterHome() { return asRoot() ? rootHome() : null; }
+
+function own(target, recursive) {
+  if (!asRoot()) return;
+  const { uid, gid } = serviceAccount();
+  if (recursive) spawnSync("chown", ["-R", `${uid}:${gid}`, target], { stdio: "ignore" });
+  else chownSync(target, uid, gid);
+}
 
 function run(file, args) {
   // stdio is ignored on purpose: the server started by pg_ctl would otherwise keep the pipes open.
-  const result = spawnSync(file, args, { stdio: "ignore", windowsHide: true });
+  const identity = asRoot() ? { ...serviceAccount(), cwd: "/" } : {};
+  const result = spawnSync(file, args, { stdio: "ignore", windowsHide: true, ...identity });
   if (result.error) throw new CliError(`Could not run the bundled database: ${result.error.message}`, 2);
   return result.status;
 }
@@ -39,7 +81,8 @@ export async function startEmbedded(config) {
   if (await embeddedRunning()) return;
   const { pg_ctl } = await binaries();
   const options = `-p ${config.EMBEDDED_PG_PORT || EMBEDDED_PORT} -h 127.0.0.1` + (process.platform === "win32" ? "" : " -c unix_socket_directories=");
-  const log = join((await ensureDirs()).logs, "postgres.log");
+  let log = join((await ensureDirs()).logs, "postgres.log");
+  if (asRoot()) { log = join(rootHome(), "postgres.log"); if (!existsSync(log)) writeFileSync(log, "", { mode: 0o600 }); own(log); }
   if (run(pg_ctl, ["start", "-D", clusterDir(), "-l", log, "-o", options, "-w", "-t", "60"]) !== 0) {
     throw new CliError(`The bundled database did not start. See ${log}`, 3);
   }
@@ -54,14 +97,19 @@ export async function stopEmbedded() {
 
 // Creates the cluster once, then the database and the restricted application role. Returns the application URL.
 export async function provisionEmbedded(config) {
-  if (process.getuid?.() === 0) throw new CliError("The bundled database cannot run as root. Run RawaQ as a normal user, or use --database-url.", 2);
   const { initdb } = await binaries();
   config.EMBEDDED_PG_PORT ||= EMBEDDED_PORT;
   if (!existsSync(join(clusterDir(), "PG_VERSION"))) {
     const root = (await ensureDirs()).root;
     config.EMBEDDED_PG_PASSWORD = randomBytes(24).toString("hex");
-    const passwordFile = join(root, ".initdb-password");
+    let passwordFile = join(root, ".initdb-password");
+    if (asRoot()) {
+      mkdirSync(clusterDir(), { recursive: true, mode: 0o700 });
+      own(clusterDir());
+      passwordFile = join(rootHome(), ".initdb-password");
+    }
     await writeFile(passwordFile, config.EMBEDDED_PG_PASSWORD, { mode: 0o600 });
+    own(passwordFile);
     try {
       if (run(initdb, ["-D", clusterDir(), "-U", ADMIN_USER, `--pwfile=${passwordFile}`, "--auth=scram-sha-256", "-E", "UTF8", "--locale=C"]) !== 0) {
         throw new CliError("Could not initialise the bundled database.", 3);
@@ -99,6 +147,7 @@ export async function restoreEmbedded(backup) {
   if (aside) await rename(clusterDir(), aside);
   await cp(join(backup, "postgres"), clusterDir(), { recursive: true, preserveTimestamps: true });
   if (process.platform !== "win32") await chmod(clusterDir(), 0o700);
+  own(clusterDir(), true);
   await copyFile(join(backup, "config.env"), paths().config);
   return aside;
 }
