@@ -98,6 +98,14 @@ test("provider life cycle: add, discover, define, run, replace the key, fail saf
     const again = await api("POST", "/api/v1/providers", { key: "custom", name: "Again", providerType: "LOCAL_OPENAI_COMPATIBLE", baseUrl: "http://127.0.0.1:9/v1", authenticationType: "BEARER", apiKey: key, billingMode: "SELF_HOSTED" });
     assert.match(await rawaq("providers", "remove", "custom", "--yes"), /custom: removed/);
     assert.equal((await api("GET", "/api/v1/providers")).items.some((p) => p.id === again.id), false);
+    // The same life cycle from the command line; the key comes from the environment, never an argument.
+    process.env.RAWAQ_PROVIDER_API_KEY = key;
+    assert.match(await rawaq("providers", "add", "mine", `http://127.0.0.1:${provider.address().port}/custom/api`), /mine: added and connected/);
+    key = "third-key-0123456789"; process.env.RAWAQ_PROVIDER_API_KEY = key;
+    assert.match(await rawaq("providers", "key", "mine"), /mine: key replaced/);
+    assert.match(await rawaq("providers", "test", "mine"), /mine: reachable/);
+    assert.match(await rawaq("providers", "remove", "mine", "--yes"), /mine: removed/);
+    delete process.env.RAWAQ_PROVIDER_API_KEY;
   } finally {
     await rawaq("stop").catch(() => {});
     provider.close();

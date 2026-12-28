@@ -28,6 +28,13 @@ export async function connectProvider(preset, apiKey, onStep = () => {}) {
   return { ok: true, provider, models: result.discoveredModels ?? 0 };
 }
 
+/** A provider outside the built-in list, described by its own address. A local address is the owner's own server. */
+export function customPreset({ key, name, baseUrl }) {
+  const local = /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])([:/]|$)/i.test(baseUrl);
+  return { key, name, baseUrl, providerType: local ? "LOCAL_OPENAI_COMPATIBLE" : "OPENAI_COMPATIBLE", pricingMode: local ? "SELF_HOSTED" : "UNKNOWN",
+    description: baseUrl, documentationUrl: "", custom: true };
+}
+
 export async function ensureConnectionsAllowed() {
   try {
     const policy = await apiRequest("/api/v1/platform/model-policies");

@@ -1,11 +1,15 @@
 // One provider's own page: how connecting works, the key form, and the models its key unlocks.
 import { findInCatalog } from "../provider-catalog.js";
-import { connectProvider, ensureConnectionsAllowed, isConnected } from "../provider-connect-flow.js";
+import { connectProvider, customPreset, ensureConnectionsAllowed, isConnected } from "../provider-connect-flow.js";
 import { generatedMark } from "../provider-identity.js";
 import { S, apiRequest, content, escapeHtml, openAuth, renderSection, showToast } from "../core.js";
 
 export async function renderProviderDetail(key) {
-  const preset = findInCatalog(key);
+  let preset = findInCatalog(key);
+  if (!preset && S.authState) {
+    const own = (await apiRequest("/api/v1/providers").catch(() => ({ items: [] }))).items.find((p) => p.key === key);
+    if (own) preset = customPreset({ key, name: own.displayName || own.name || key, baseUrl: own.baseUrl });
+  }
   renderSection("providers", preset ? preset.name : "Provider", "⌘");
   content.querySelector(".info-panel")?.remove();
   const section = content.querySelector(".section-status");
@@ -18,7 +22,7 @@ export async function renderProviderDetail(key) {
   const ok = isConnected(saved);
   section.innerHTML = `<div class="pd-top">${generatedMark(preset.name, "cloud")}<div><h2>${escapeHtml(preset.name)}</h2>
       <span class="pv-status ${ok ? "ok" : "off"}" id="pd-status"><i></i><b>${ok ? "Connected" : "Not connected"}</b></span></div>
-      <a class="pv-docs" href="${escapeHtml(preset.documentationUrl)}" target="_blank" rel="noopener noreferrer">Documentation</a></div>
+      ${preset.documentationUrl ? `<a class="pv-docs" href="${escapeHtml(preset.documentationUrl)}" target="_blank" rel="noopener noreferrer">Documentation</a>` : ""}</div>
     <p class="pd-lead">${escapeHtml(preset.description)}</p>
     <div class="pd-grid"><div class="pd-col">
       <section class="panel pd-how"><h3>How connecting works</h3><ol>
@@ -31,6 +35,7 @@ export async function renderProviderDetail(key) {
       <form class="panel pd-form" id="pd-form"><h3>${saved ? "Replace the API key" : "API key"}</h3>
         <input type="password" name="apiKey" autocomplete="off" spellcheck="false" placeholder="Paste your ${escapeHtml(preset.name)} API key" aria-label="${escapeHtml(preset.name)} API key" required/>
         <button class="primary-button" type="submit">Connect</button><p class="pd-msg" id="pd-msg" role="status"></p></form>
+      ${preset.custom && saved ? `<form class="panel pd-form" id="pd-url"><h3>API address</h3><input type="url" name="baseUrl" value="${escapeHtml(saved.baseUrl)}" aria-label="API address" required/><button class="primary-button" type="submit">Save</button></form>` : ""}
       ${saved ? `<button type="button" class="text-button" id="pd-remove">Remove this provider</button>` : ""}
       <section class="panel pd-models"><div class="pd-models-head"><h3>Models</h3><button class="text-button hidden" id="pd-refresh" type="button">Refresh</button><button class="text-button" id="pd-verify" type="button">Run live test</button></div><div id="pd-verify-result" role="status"></div><div id="pd-model-list"></div></section>
     </div><aside class="pd-col"><section class="panel pd-usage"><h3>Usage per model</h3><div id="pd-usage"></div></section></aside></div>`;
@@ -65,6 +70,11 @@ export async function renderProviderDetail(key) {
     } catch (error) { list.innerHTML = `<p class="error-state">${escapeHtml(error.message)}</p>`; }
   };
   await loadModels(saved, ok);
+  section.querySelector("#pd-url")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try { await apiRequest(`/api/v1/providers/${encodeURIComponent(saved.id)}`, { method: "PATCH", body: { baseUrl: event.currentTarget.elements.baseUrl.value.trim() } }); showToast("Address saved. Press Refresh or enter the key again to check it."); }
+    catch (error) { showToast(error.message); }
+  });
   section.querySelector("#pd-remove")?.addEventListener("click", async () => {
     if (!window.confirm(`Remove ${preset.name}? Its stored key is deleted.`)) return;
     try { await apiRequest(`/api/v1/providers/${encodeURIComponent(saved.id)}`, { method: "DELETE" }); showToast("Provider removed"); section.querySelector("#pd-remove").remove(); await loadModels(saved, false); section.querySelector("#pd-status b").textContent = "Not connected"; }

@@ -290,15 +290,30 @@ async function providerByKey(key) {
 const modelsOf = async (p) => (await api("GET", `/api/v1/providers/${encodeURIComponent(p.id)}/models`)).items;
 const modelLine = (p, m) => `${p.key}  ${m.modelId}  ${m.enabled ? "enabled" : "disabled"}  ${m.freeTierStatus}  ${m.availability ?? "UNKNOWN"}`;
 
-/** rawaq providers list|show|test|discover|enable|disable. Keys are added in the web console, never on a command line. */
+/** rawaq providers list|show|add|key|test|discover|enable|disable|remove. A key is prompted for or read from RAWAQ_PROVIDER_API_KEY, never an argument. */
 export async function providers(args) {
   const json = args.includes("--json");
   const [action = "list", key] = args.filter((a) => a !== "--json" && a !== "--yes");
   const print = (value, lines) => out(json ? JSON.stringify(value, null, 2) : lines.join("\n"));
   const line = (p) => `${p.key}  ${p.displayName}  ${p.status}  ${p.baseUrl}`;
   if (action === "list") { const items = await providerList(); return print(items, items.length ? items.map(line) : ["No providers are configured yet."]); }
-  if (!["show", "test", "discover", "enable", "disable", "remove"].includes(action)) throw new CliError("Usage: rawaq providers list|show|test|discover|enable|disable|remove [provider] [--yes] [--json]", 2);
+  const secret = async () => process.env.RAWAQ_PROVIDER_API_KEY || await ask("API key: ", { hidden: true });
+  if (action === "add") {
+    const baseUrl = args.filter((a) => a !== "--json" && a !== "--yes")[2];
+    if (!key || !baseUrl) throw new CliError("Usage: rawaq providers add <id> <base-url>", 2);
+    const local = /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])([:/]|$)/i.test(baseUrl);
+    const created = await api("POST", "/api/v1/providers", { key, name: key, providerType: local ? "LOCAL_OPENAI_COMPATIBLE" : "OPENAI_COMPATIBLE", baseUrl, apiKey: await secret(), authenticationType: "BEARER", billingMode: local ? "SELF_HOSTED" : "UNKNOWN" });
+    const check = await api("POST", `/api/v1/providers/${encodeURIComponent(created.id)}/test-connection`, {});
+    if (check.available) await api("POST", `/api/v1/providers/${encodeURIComponent(created.id)}/enable`, {});
+    else process.exitCode = 1;
+    return print(check, [`${key}: ${check.available ? "added and connected" : `added, but the check failed ${check.errorCode ?? ""}`}`]);
+  }
+  if (!["key", "show", "test", "discover", "enable", "disable", "remove"].includes(action)) throw new CliError("Usage: rawaq providers list|show|add|key|test|discover|enable|disable|remove [provider] [--yes] [--json]", 2);
   const p = await providerByKey(key);
+  if (action === "key") {
+    await api("POST", `/api/v1/providers/${encodeURIComponent(p.id)}/rotate-key`, { apiKey: await secret() });
+    return print({ replaced: true }, [`${p.key}: key replaced. Run: rawaq providers test ${p.key}`]);
+  }
   if (action === "show") { const models = await modelsOf(p); return print({ ...p, models }, [line(p), ...models.map((m) => modelLine(p, m))]); }
   if (action === "remove") {
     if (!args.includes("--yes")) throw new CliError(`This deletes the stored key of ${p.key}. Add --yes to confirm.`, 2);
