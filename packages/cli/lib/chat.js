@@ -42,11 +42,11 @@ function parseChatArgs(args) {
 // One-time setup: sign in, choose a project and create a project key for the terminal (shown once, stored privately).
 async function setup(base) {
   if (!process.stdin.isTTY) throw new CliError("Not set up yet. Run 'rawaq' once in an interactive terminal.", 2);
+  if ((await remote.loadSession()) && !(await remote.sessionApi("GET", "/api/v1/projects?limit=1").then(() => true, () => false))) await remote.localSignIn();
   if (!(await remote.loadSession())) {
     if (await remote.localSignIn()) out(c.dim("Signed in automatically as this computer's owner. Creating a key for this terminal..."));
     else { out(`\n${c.bold("First run")}: sign in once with your owner username and password so this terminal can get its own key.\n`); await remote.login([]); }
   }
-  const projects = (await remote.sessionApi("GET", "/api/v1/projects?limit=100")).items ?? [];
   if (projects.length === 0) {
     out(c.dim("No project yet. Creating one called 'Terminal' for your chats (you can rename it in the web console)."));
     projects.push(await remote.sessionApi("POST", "/api/v1/projects", { name: "Terminal", key: "TERMINAL", description: "Created by the rawaq terminal for chat." }));
@@ -73,13 +73,60 @@ async function credentials() {
   }
 }
 
+// Used by the desktop chat: the same local sign-in, project and key as the terminal, with no prompts. Prints one JSON line.
+export async function chatKey(args = []) {
+  const client = args[0] === "desktop" ? "desktop" : "terminal";
+  const file = client === "desktop" ? join(paths().root, "chat-desktop.json") : stateFile();
+  const base = apiUrl(await requireConfig());
+  const saved = await readJson(file);
+  if (saved?.key && saved.base === base) { process.stdout.write(JSON.stringify({ base, key: saved.key, project: saved.projectName }) + "\n"); return; }
+  let projects;
+  const list = async () => (await remote.sessionApi("GET", "/api/v1/projects?limit=100")).items ?? [];
+  try { if (!(await remote.loadSession())) throw new CliError("no session", 2); projects = await list(); } catch (error) {
+    if (!(error instanceof CliError) || error.exitCode !== 2) throw error;
+    if (!(await remote.localSignIn())) throw new CliError("Could not sign in on this computer. Open the web console once with 'rawaq open'.", 2);
+    projects = await list();
+  }
+  const project = projects[0] ?? await remote.sessionApi("POST", "/api/v1/projects", { name: "Terminal", key: "TERMINAL", description: "Created by the rawaq terminal for chat." });
+  const created = await remote.sessionApi("POST", `/api/v1/projects/${project.id}/api-keys`, { name: `${client}-${hostname()}`.slice(0, 80) });
+  const state = { base, projectId: project.id, projectName: project.name ?? project.id, key: created.key, model: "auto" };
+  await writePrivate(file, JSON.stringify(state));
+  process.stdout.write(JSON.stringify({ base, key: state.key, project: state.projectName }) + "\n");
+}
+
+// A connection test is only trusted for 5 minutes by the gateway, so providers that are
+// switched on are re-tested right before a chat that finds no ready model.
+export async function refreshProviders() {
+  if (!(await remote.loadSession()) && !(await remote.localSignIn())) return [];
+  let items;
+  try { items = (await remote.sessionApi("GET", "/api/v1/providers")).items ?? []; }
+  catch (error) { if (!(await remote.localSignIn())) return []; items = (await remote.sessionApi("GET", "/api/v1/providers")).items ?? []; }
+  const active = items.filter((x) => x.enabled === true || x.status === "ACTIVE");
+  const results = await Promise.all(active.map(async (p) => {
+    const name = p.displayName ?? p.name ?? p.key ?? p.id;
+    let timer;
+    try {
+      const r = await Promise.race([remote.sessionApi("POST", `/api/v1/providers/${encodeURIComponent(p.id)}/test-connection`, {}), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("TIMEOUT")), 30000); })]);
+      clearTimeout(timer);
+      return { name, available: r?.available !== false, error: r?.errorCode ?? r?.error ?? null, models: r?.discoveredModels ?? null };
+    } catch (error) { clearTimeout(timer); return { name, available: false, error: String(error?.message ?? error).slice(0, 120), models: null }; }
+  }));
+  return results;
+}
+export async function providersCheck() { const providers = await refreshProviders(); process.stdout.write(JSON.stringify({ refreshed: providers.filter((x) => x.available).length, total: providers.length, providers }) + "\n"); }
+
 async function streamChat({ state, model, messages, tools, signal, onText }) {
   let res;
+  const post = () => fetch(`${state.base}/v1/chat/completions`, {
+    method: "POST", signal, headers: { "content-type": "application/json", authorization: `Bearer ${state.key}` },
+    body: JSON.stringify({ model, messages, stream: true, ...(tools.length ? { tools } : {}) })
+  });
   try {
-    res = await fetch(`${state.base}/v1/chat/completions`, {
-      method: "POST", signal, headers: { "content-type": "application/json", authorization: `Bearer ${state.key}` },
-      body: JSON.stringify({ model, messages, stream: true, ...(tools.length ? { tools } : {}) })
-    });
+    res = await post();
+    if (res.status === 404 || res.status === 409) {
+      const peek = await res.clone().json().catch(() => ({}));
+      if (/NO_COMPATIBLE_MODEL/.test(peek.error?.message ?? peek.message ?? "") && (await refreshProviders()).some((x) => x.available)) res = await post();
+    }
   } catch (error) {
     if (signal.aborted) throw error;
     throw new CliError("Cannot reach the platform. Start it with: rawaq start", 2);

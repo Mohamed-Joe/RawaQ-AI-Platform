@@ -191,7 +191,9 @@ export async function openConsole(args = []) {
   await waitForApi(config);
   const owner = await ensureLocalOwner(config);
   const ticket = await localApi(config, "/api/v1/local/ticket", { body: { tenantId: owner.tenantId }, headers: { "x-local-admin-token": config.LOCAL_ADMIN_TOKEN } });
-  const url = `${webUrl(config)}/#ticket=${encodeURIComponent(ticket.ticket)}&user=${encodeURIComponent(ticket.username)}`;
+  const pathArg = args.find((a) => a.startsWith("--path="))?.slice(7) ?? "";
+  const where = /^\/[a-z-]{1,40}$/.test(pathArg) ? pathArg : "/";
+  const url = `${webUrl(config)}${where}#ticket=${encodeURIComponent(ticket.ticket)}&user=${encodeURIComponent(ticket.username)}`;
   if (args.includes("--no-open") || !openInBrowser(url)) {
     out(`Console: ${webUrl(config)}`);
     out("No browser was opened. Run 'rawaq open' on a machine with a graphical session to sign in.");

@@ -2,6 +2,7 @@ import { providerDirectory } from "../ecosystem-catalog.js";
 import { icon } from "../icons.js";
 import { mountLivePanel } from "../live-panel.js";
 import { mountNewItem } from "../new-item.js";
+import { mountRunModes, runModesMarkup } from "../run-modes.js";
 import { S, apiRequest, bindRouteButtons, checkApiHealth, content, escapeHtml, navigate, t } from "../core.js";
 
 async function mountProjectsButton() {
@@ -19,6 +20,8 @@ export function renderDashboard() {
     <article class="panel status-panel"><div class="panel-heading"><div><div class="eyebrow">${escapeHtml(t("platform"))}</div><h2>${escapeHtml(t("liveConnection"))}</h2></div><span class="status-dot large"></span></div><div class="service-row"><span class="service-mark">${icon("server", 16)}</span><span class="service-label">${"API"}</span><span class="service-state${S.apiHealth ? " online" : ""}">${escapeHtml(t(S.apiHealth ? "connected" : "unavailableShort"))}</span></div><div class="service-row"><span class="service-mark">${icon("layers", 16)}</span><span class="service-label">${"Database"}</span><span class="service-state${S.apiHealth ? " online" : ""}">${escapeHtml(t(S.apiHealth ? "connected" : "unavailableShort"))}</span></div><div class="service-row"><span class="service-mark">${icon("plug-zap", 16)}</span><span class="service-label">${escapeHtml(t("providers"))}</span><span class="service-state">${escapeHtml(t("unavailableShort"))}</span></div><div class="status-note"><span>ⓘ</span>${escapeHtml(t("apiBoundaryText"))}</div></article></section>
     <section class="panel pipeline-panel"><div class="panel-heading"><div><div class="eyebrow">${escapeHtml(t("pipeline"))}</div><h2>${escapeHtml(t("flowTitle"))}</h2></div></div><p class="panel-description">${escapeHtml(t("flowText"))}</p><div class="pipeline">${["intake", "planning", "execution", "delivery"].map((key, i) => `<div class="pipeline-step"><span class="pipeline-icon">${[icon("sparkles"), icon("workflow"), icon("play"), icon("shield-check")][i]}</span><span>${escapeHtml(t(key))}</span></div>${i < 3 ? '<span class="pipeline-line"></span>' : ""}`).join("")}</div></section>`;
   mountLivePanel(content);
+  content.insertAdjacentHTML("beforeend", runModesMarkup());
+  void mountRunModes(content.querySelector(".run-modes"));
   content.insertAdjacentHTML("beforeend", renderSystems());
   bindRouteButtons();
   void refreshDashboardMetrics();

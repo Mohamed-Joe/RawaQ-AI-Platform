@@ -1,9 +1,19 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'"><title>RawaQ AI Platform</title><link rel="stylesheet" href="onboarding.css"></head>
-<body><main class="shell"><header><img class="mark" src="symbol.svg" alt="RawaQ AI Platform"><div><p class="eyebrow">DESKTOP APP</p><h1>RawaQ AI Platform</h1></div></header>
-<section class="hero"><h2>Your models.<br><em>Your agents. Your projects.</em></h2><p class="lead">The desktop app starts the platform on this computer and opens the same workspace you see in the browser. Free models only.</p>
-<div class="status" id="status"><i></i><p id="message" role="status" aria-live="polite">Checking your local installation…</p></div>
-<div class="dbbox hidden" id="dbbox"><label for="dburl">PostgreSQL connection address</label><input id="dburl" type="password" autocomplete="off" spellcheck="false" placeholder="postgresql://user:password@127.0.0.1:5432/rawaq"><small>Needed once, for the first install. PostgreSQL must already be running on this computer. The address is not stored.</small><label class="check"><input id="dbadmin" type="checkbox"> This user is a database administrator (used once to create the restricted application role)</label></div>
-<div class="actions"><button id="install" class="primary hidden">Install and start platform</button><button id="start" class="primary hidden">Start platform</button></div></section>
-<section class="grid"><article><h3>Connect providers</h3><p>Add provider endpoints and keys inside the workspace. This window never asks for provider keys.</p></article><article><h3>Work with agents</h3><p>Create agents, give them roles, and run them on a project. Anything outside a role is refused.</p></article><article><h3>Organize projects</h3><p>Projects, tasks, models, routing and activity are in the workspace sidebar.</p></article></section>
-<footer><span id="platform-info">Desktop runtime</span><span>© 2027 RawaQ AI Platform. All rights reserved.</span></footer></main><script src="onboarding.js"></script></body></html>
+<body><div class="layout">
+<aside id="side"><div class="brand"><img class="mark" src="symbol.svg" alt=""><strong>RawaQ AI <em>Platform</em></strong></div>
+<button id="new" class="primary wide">New chat</button><nav id="list" aria-label="Chats"></nav>
+<div class="side-bottom"><button class="nav" data-view="chat" id="nav-chat">Chat</button><button class="nav" data-view="models" id="nav-models">Models</button><button class="nav" data-view="settings" id="nav-settings">Settings</button></div></aside>
+<section class="pane"><button id="toggle" class="toggle" aria-label="Show or hide the chat list" aria-expanded="true" title="Show or hide the chat list">☰</button>
+<div id="view-chat" class="view"><header><strong id="title">New chat</strong><span class="grow"></span><select id="model" aria-label="Model"><option value="auto">Auto (free models)</option></select></header>
+<main id="log" aria-live="polite"></main>
+<div class="composer"><div id="menu" class="menu hidden" role="listbox"></div><form id="form"><textarea id="input" rows="1" placeholder="Message RawaQ AI Platform. Type / for commands"></textarea><button id="mic" type="button" class="ghost icon" title="Speak your message" aria-label="Speak your message">🎤</button><button id="spk" type="button" class="ghost icon" title="Read replies aloud" aria-label="Read replies aloud">🔊</button><button id="send" class="primary">Send</button><button id="stop" type="button" class="ghost hidden">Stop</button></form></div></div>
+<div id="view-models" class="view hidden"><header><strong>Models</strong><span class="grow"></span><button id="refresh" class="ghost">Refresh</button></header><div class="page"><p class="hint">Free models available to this platform. Pick one to use it in the current chat. "Auto" lets the platform choose.</p><div id="models-list"></div></div></div>
+<div id="view-settings" class="view hidden"><header><strong>Settings</strong></header><div class="page">
+<h3>Chat</h3><label for="set-model">Default model for new chats</label><select id="set-model"><option value="auto">Auto (free models)</option></select>
+<label for="set-system">System instructions (sent at the start of every chat)</label><textarea id="set-system" rows="4" placeholder="For example: answer briefly and in Arabic."></textarea>
+<div class="row"><button id="save-settings" class="primary">Save</button><button id="clear-all" class="ghost">Delete all chats</button></div>
+<h3>Manage everything in the console</h3><p class="hint">This app is for chatting. Everything below is set up in the local web console, which opens in your browser.</p><div id="guides"></div>
+<h3>System</h3><dl id="sysinfo"></dl><div class="row"><button id="open-console" class="ghost">Open the admin console in the browser</button></div>
+<h3>Commands</h3><dl id="cmds"></dl><p class="hint">Chats are saved on this computer only and come back when you reopen the app. Free models only · © 2027 RawaQ AI Platform</p></div></div>
+</section></div><script src="onboarding.js"></script></body></html>

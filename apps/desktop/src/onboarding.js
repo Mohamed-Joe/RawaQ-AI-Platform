@@ -1,15 +1,69 @@
 "use strict";
-const $=(id)=>document.getElementById(id),message=$("message"),box=$("status"),install=$("install"),start=$("start"),dbbox=$("dbbox"),info=$("platform-info");
-function setBusy(busy){install.disabled=busy;start.disabled=busy}
-function say(text,kind){message.textContent=text;box.className="status"+(kind?" "+kind:"")}
-function showError(error){say(error?.message||String(error),"bad")}
-async function refresh(){try{const s=await window.rawaq.status();info.textContent=`Desktop · ${s.platform} · ${s.arch}`;
-install.classList.add("hidden");start.classList.add("hidden");dbbox.classList.add("hidden");
-if(s.web&&s.api){say("Your local platform is running.","ok");start.textContent="Open workspace";start.classList.remove("hidden")}
-else if(s.cli){say("The platform is installed but not running.");start.textContent="Start platform";start.classList.remove("hidden")}
-else if(s.bootstrapAvailable){say("The platform is not installed yet. Enter your PostgreSQL address to install it.");dbbox.classList.remove("hidden");install.classList.remove("hidden");install.disabled=false}
-else{say("Install Node.js 22 or newer (npm included), then reopen this app.","bad")}
-}catch(error){showError(error)}}
-install.addEventListener("click",async()=>{setBusy(true);say("Installing, verifying and starting the platform…");try{await window.rawaq.installAndStart({databaseUrl:$("dburl").value,admin:$("dbadmin").checked});$("dburl").value="";await window.rawaq.openWeb()}catch(error){showError(error)}finally{setBusy(false);await refresh()}});
-start.addEventListener("click",async()=>{if(start.textContent==="Open workspace")return window.rawaq.openWeb().catch(showError);setBusy(true);say("Starting the platform…");try{await window.rawaq.start();await window.rawaq.openWeb()}catch(error){showError(error)}finally{setBusy(false);await refresh()}});
-refresh();
+const $=(id)=>document.getElementById(id),log=$("log"),input=$("input"),send=$("send"),stop=$("stop"),modelSel=$("model"),menu=$("menu");
+const GUIDES=[["Projects","Create and list the projects you work on, and make their keys.","/projects","Projects"],["Models and providers","Connect a provider with your own free key, press Test connection, then enable its models.","/providers","Providers"],["Skills","Add a skill: Agents, then Skills, then New skill. A skill lists the actions a role may use.","/agents","Agents"],["Plugins","Install a plugin from a JSON manifest, from a local file or from another source: Agents, then Plugins. It starts turned off until you enable it.","/agents","Agents"],["Connect outside sites and tools","Give an outside tool a project key and point it to this platform, or link an app under Integrations.","/integrations","Integrations"],["Smart routing","See and test how a free model is chosen for each request.","/routing","Routing"],["Users, roles and sessions","Who can sign in and what they may do.","/users","Users"],["Everything else","Overview, devices, workspaces, workflows, monitoring and settings.","/dashboard","Console"]];
+const COMMANDS=[["/new","Start a new chat"],["/models","Show the available models"],["/model","Use a model in this chat: /model <name>"],["/clear","Clear this chat"],["/settings","Open the settings"],["/console","Open the admin console in the browser"],["/help","Show the commands"]];
+let store={chats:[],activeId:null,settings:{system:"",model:"auto"}},busy=false,current=null,ready=false,modelIds=[],sel=0,timer=null;
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const clean=(e)=>String(e?.message||e).replace(/^Error invoking remote method '[^']+': (Error: )?/,"");
+function persist(now){clearTimeout(timer);const run=()=>window.rawaq.save(store).catch(()=>{});if(now)return run();timer=setTimeout(run,300)}
+const active=()=>store.chats.find((c)=>c.id===store.activeId)||null;
+function newChat(){const c={id:uid(),title:"New chat",model:store.settings.model||"auto",updated:Date.now(),messages:[]};store.chats.unshift(c);store.activeId=c.id;persist();return c}
+function render(el,text){el.textContent="";text.split(/```/).forEach((part,i)=>{if(i%2){const pre=document.createElement("pre"),code=document.createElement("code");code.textContent=part.replace(/^[a-z0-9+-]*\n/i,"");pre.append(code);el.append(pre)}else el.append(document.createTextNode(part))})}
+function bubble(role,text,bad){const e=log.querySelector(".empty");if(e)e.remove();const row=document.createElement("div");row.className="msg "+role+(bad?" bad":"");const b=document.createElement("div");b.className="bubble";render(b,text);row.append(b);log.append(row);log.scrollTop=log.scrollHeight;return b}
+function note(text){const e=log.querySelector(".empty");if(e)e.remove();const d=document.createElement("div");d.className="msg";d.innerHTML='<div class="bubble" style="color:#b9b5a8"></div>';d.firstChild.textContent=text;log.append(d);log.scrollTop=log.scrollHeight}
+function drawList(){const list=$("list");list.textContent="";store.chats.forEach((c)=>{const it=document.createElement("div");it.className="chat-item"+(c.id===store.activeId?" on":"");it.dataset.id=c.id;const s=document.createElement("span");s.textContent=c.title;const x=document.createElement("button");x.textContent="×";x.title="Delete chat";x.setAttribute("aria-label","Delete chat");x.addEventListener("click",(e)=>{e.stopPropagation();remove(c.id)});it.append(s,x);it.addEventListener("click",()=>open(c.id));list.append(it)})}
+function drawChat(){const c=active();$("title").textContent=c?c.title:"New chat";log.textContent="";if(!c||!c.messages.length){log.innerHTML='<div class="empty"><h1>Ask anything.</h1><p>'+(ready?"Free models only. Type / for commands.":"Starting the platform on this computer…")+"</p></div>"}else c.messages.forEach((m)=>bubble(m.role==="user"?"user":"assistant",m.content));
+ensureOption(modelSel,c?c.model:"auto");modelSel.value=c?c.model:"auto";drawList()}
+function ensureOption(select,id){if(id&&![...select.options].some((o)=>o.value===id)){const o=document.createElement("option");o.value=id;o.textContent=id;select.append(o)}}
+function view(name){["chat","models","settings"].forEach((v)=>{$("view-"+v).classList.toggle("hidden",v!==name);$("nav-"+v).classList.toggle("on",v===name)});if(name==="models")loadModels();if(name==="settings")drawSettings();if(name==="chat")input.focus()}
+function open(id){if(busy)return;store.activeId=id;persist();view("chat");drawChat()}
+function remove(id){if(busy)return;store.chats=store.chats.filter((c)=>c.id!==id);if(store.activeId===id)store.activeId=store.chats[0]?.id||null;if(!store.activeId)newChat();persist();drawChat()}
+function setBusy(v){busy=v;send.disabled=v;input.disabled=false;stop.classList.toggle("hidden",!v);send.classList.toggle("hidden",v);if(!v)input.focus()}
+async function ask(text){const c=active()||newChat();c.messages.push({role:"user",content:text});if(c.title==="New chat"){c.title=text.replace(/\s+/g," ").slice(0,42);$("title").textContent=c.title}c.updated=Date.now();bubble("user",text);current=bubble("assistant","…");drawList();persist();
+let got="";setBusy(true);window.rawaq.onStatus((t)=>{if(!got)render(current,t)});window.rawaq.onDelta((t)=>{got+=t;render(current,got);log.scrollTop=log.scrollHeight});
+try{const r=await window.rawaq.send({messages:c.messages,model:c.model,system:store.settings.system});if(got){c.messages.push({role:"assistant",content:got});window.speakReply(got)}else if(!r?.stopped)render(current,"(no reply)");if(r?.stopped&&got)c.messages.push({role:"assistant",content:got})}
+catch(e){current.parentElement.remove();c.messages.pop();bubble("assistant",clean(e),true)}
+finally{c.updated=Date.now();persist(true);setBusy(false)}}
+async function loadModels(){const box=$("models-list");box.textContent="Loading…";try{modelIds=await window.rawaq.models()}catch{modelIds=[]}box.textContent="";const c=active();const items=["auto",...modelIds];if(modelIds.length===0){const p=document.createElement("p");p.className="hint";p.textContent="No free model is enabled yet. In the admin console open Providers, press Test connection, then enable a model in Models.";box.append(p)}
+items.forEach((id)=>{const d=document.createElement("div");d.className="model"+(c&&c.model===id?" on":"");const b=document.createElement("b");b.textContent=id==="auto"?"Auto (free models)":id;d.append(b);if(c&&c.model===id){const s=document.createElement("small");s.textContent="In use";d.append(s)}d.addEventListener("click",()=>useModel(id));box.append(d)});fillModelSelects()}
+function fillModelSelects(){[modelSel,$("set-model")].forEach((s)=>modelIds.forEach((id)=>ensureOption(s,id)))}
+function useModel(id){const c=active()||newChat();c.model=id;persist();ensureOption(modelSel,id);modelSel.value=id;view("chat");drawChat()}
+async function drawSettings(){$("set-system").value=store.settings.system||"";fillModelSelects();ensureOption($("set-model"),store.settings.model);$("set-model").value=store.settings.model||"auto";const i=await window.rawaq.info().catch(()=>({}));const dl=$("sysinfo");dl.textContent="";[["Project",i.project||"-"],["Platform API",i.api||"not connected"],["Computer",`${i.platform||""} ${i.arch||""}`],["Saved chats",String(store.chats.length)],["Build",i.build||"old"]].forEach(([k,v])=>{const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=k;dd.textContent=v;dl.append(dt,dd)});const gd=$("guides");gd.textContent="";GUIDES.forEach(([t,d,p,l])=>{const g=document.createElement("div");g.className="guide";const w=document.createElement("div");const b=document.createElement("b");b.textContent=t;const s=document.createElement("span");s.textContent=d;w.append(b,s);const bt=document.createElement("button");bt.className="ghost";bt.textContent="Open "+l;bt.addEventListener("click",()=>window.rawaq.openConsole(p).catch((e)=>alert(clean(e))));g.append(w,bt);gd.append(g)});const cm=$("cmds");cm.textContent="";COMMANDS.forEach(([k,v])=>{const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=k;dd.textContent=v;cm.append(dt,dd)})}
+async function command(line){const [name,...rest]=line.trim().split(/\s+/),arg=rest.join(" ");
+switch(name){case "/new":newChat();drawChat();break;case "/models":view("models");break;case "/settings":view("settings");break;case "/clear":{const c=active();if(c){c.messages=[];c.title="New chat";persist();drawChat()}break}
+case "/model":{if(!arg){note("Use: /model <name>. Type /models to see the names.");break}if(arg!=="auto"&&modelIds.length&&!modelIds.includes(arg)){note(`No model called '${arg}'.`);break}useModel(arg);break}
+case "/console":try{await window.rawaq.openConsole()}catch(e){note(clean(e))}break;
+case "/help":note(COMMANDS.map(([k,v])=>`${k}  ${v}`).join("\n"));break;default:note(`Unknown command ${name}. Type /help.`)}}
+function matches(){const v=input.value;if(!v.startsWith("/")||/\s/.test(v))return[];return COMMANDS.filter(([k])=>k.startsWith(v))}
+function drawMenu(){const m=matches();menu.classList.toggle("hidden",m.length===0);menu.textContent="";if(sel>=m.length)sel=0;m.forEach(([k,v],i)=>{const d=document.createElement("div");d.className=i===sel?"sel":"";d.innerHTML="<b></b><span></span>";d.children[0].textContent=k;d.children[1].textContent=v;d.addEventListener("mousedown",(e)=>{e.preventDefault();pick(i)});menu.append(d)})}
+function pick(i){const m=matches();const cmd=m[i]?.[0];if(!cmd)return;if(cmd==="/model"){input.value="/model ";drawMenu();return}input.value="";drawMenu();command(cmd)}
+async function submit(){const text=input.value.trim();if(!text||busy)return;if(!text.startsWith("/")&&!ready){const ok=await boot();if(!ok)return}if(text.startsWith("/")){input.value="";input.style.height="auto";drawMenu();return command(text)}input.value="";input.style.height="auto";ask(text)}
+$("form").addEventListener("submit",(e)=>{e.preventDefault();submit()});
+input.addEventListener("keydown",(e)=>{const m=matches();if(m.length){if(e.key==="ArrowDown"){e.preventDefault();sel=(sel+1)%m.length;return drawMenu()}if(e.key==="ArrowUp"){e.preventDefault();sel=(sel-1+m.length)%m.length;return drawMenu()}if(e.key==="Tab"){e.preventDefault();input.value=m[sel][0]+(m[sel][0]==="/model"?" ":"");return drawMenu()}if(e.key==="Enter"&&!e.shiftKey&&!m.some(([k])=>k===input.value.trim())){e.preventDefault();return pick(sel)}if(e.key==="Escape"){input.value="";return drawMenu()}}
+if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();submit()}});
+input.addEventListener("input",()=>{input.style.height="auto";input.style.height=Math.min(input.scrollHeight,180)+"px";sel=0;drawMenu()});
+stop.addEventListener("click",()=>window.rawaq.stop());$("new").addEventListener("click",()=>{if(busy)return;newChat();view("chat");drawChat()});
+["chat","models","settings"].forEach((v)=>$("nav-"+v).addEventListener("click",()=>view(v)));
+modelSel.addEventListener("change",()=>{const c=active();if(c){c.model=modelSel.value;persist()}});
+function side(open,save){document.querySelector(".layout").classList.toggle("collapsed",!open);$("toggle").setAttribute("aria-expanded",String(open));store.settings.sidebar=open;if(save)persist()}
+$("toggle").addEventListener("click",()=>side(document.querySelector(".layout").classList.contains("collapsed"),true));
+$("refresh").addEventListener("click",loadModels);$("open-console").addEventListener("click",()=>window.rawaq.openConsole().catch((e)=>alert(clean(e))));
+$("save-settings").addEventListener("click",()=>{store.settings.system=$("set-system").value.trim();store.settings.model=$("set-model").value;persist(true);$("save-settings").textContent="Saved";setTimeout(()=>($("save-settings").textContent="Save"),1200)});
+$("clear-all").addEventListener("click",()=>{if(busy||!confirm("Delete all chats on this computer?"))return;store.chats=[];store.activeId=null;newChat();persist(true);drawSettings();drawChat()});
+(async()=>{try{store=await window.rawaq.load()}catch{}
+if(!store.chats.length||!active()){if(!store.chats.length)newChat();else store.activeId=store.chats[0].id}
+side(store.settings.sidebar!==false,false);view("chat");drawChat();setBusy(false);
+boot()})();
+let booting=null;
+function boot(){if(ready)return Promise.resolve(true);if(booting)return booting;booting=(async()=>{try{await window.rawaq.init();ready=true;setBusy(false);drawChat();modelIds=await window.rawaq.models();fillModelSelects();ensureOption(modelSel,active().model);modelSel.value=active().model;return true}
+catch(e){const p=log.querySelector(".empty p");if(p){p.textContent=clean(e)+" Send a message to try again.";p.style.color="#f2b8b5"}else note(clean(e));return false}finally{booting=null}})();return booting}
+// voice: dictation (mic) and read-aloud (speaker)
+const mic=$("mic"),spk=$("spk");let rec=null,speakOn=false;
+function voiceNote(t){note(t)}
+mic.addEventListener("click",()=>{if(rec){rec.stop();return}const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return voiceNote("Speech to text is not available in this app on this computer. Type your message instead.");
+rec=new SR();rec.interimResults=true;rec.continuous=false;rec.lang=navigator.language||"en-US";const base=input.value?input.value+" ":"";mic.classList.add("on");
+rec.onresult=(e)=>{let t="";for(const r of e.results)t+=r[0].transcript;input.value=base+t;input.dispatchEvent(new Event("input"))};
+rec.onerror=(e)=>{voiceNote(e.error==="not-allowed"?"The microphone is blocked. Allow microphone access for this app in your system settings.":e.error==="network"||e.error==="service-not-allowed"?"Speech to text needs an online speech service that this app build does not include. Type your message instead.":"Voice input failed: "+e.error)};
+rec.onend=()=>{mic.classList.remove("on");rec=null;input.focus()};try{rec.start()}catch(e){mic.classList.remove("on");rec=null;voiceNote("Could not start the microphone.")}});
+spk.addEventListener("click",()=>{speakOn=!speakOn;spk.classList.toggle("on",speakOn);if(!speakOn)speechSynthesis.cancel();else if(!("speechSynthesis" in window)){speakOn=false;spk.classList.remove("on");voiceNote("Reading aloud is not available on this computer.")}});
+window.speakReply=(t)=>{if(!speakOn||!t)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t.replace(/[`*#>_]/g,""));u.lang=/[\u0600-\u06FF]/.test(t)?"ar":navigator.language||"en-US";speechSynthesis.speak(u)};

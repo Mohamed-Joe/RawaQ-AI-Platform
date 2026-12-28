@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as commands from "../lib/commands.js";
 import * as remote from "../lib/remote.js";
-import { chat } from "../lib/chat.js";
+import { chat, chatKey, providersCheck } from "../lib/chat.js";
 import { banner } from "../lib/ui.js";
 import { CliError, VERSION } from "../lib/core.js";
 
@@ -42,6 +42,8 @@ const table = {
   approvals: () => remote.approvals(args),
   plan: () => remote.plan(args),
   chat: () => chat(args),
+  "chat-key": () => chatKey(args),
+  "providers-check": () => providersCheck(),
   about: () => process.stdout.write(banner({ version: VERSION })),
   help: () => process.stdout.write((process.stdout.isTTY ? banner({ version: VERSION, lines: ["Run rawaq in a terminal to chat with the free models", "Setup: rawaq install   ·   all commands below"] }) : "") + commands.HELP),
   "--help": () => process.stdout.write(commands.HELP),
