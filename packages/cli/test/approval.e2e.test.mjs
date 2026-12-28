@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ import { gunzipSync } from "node:zlib";
 
 const bin = fileURLToPath(new URL("../bin/rawaq.js", import.meta.url));
 const API = "http://127.0.0.1:3000";
-const PROVIDER_SECRET = "sk-secret-approval-test-9f3b2c71";
+const PROVIDER_SECRET = `sk-${randomBytes(16).toString("hex")}`; // fake, made per run
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 async function filesUnder(dir) {
