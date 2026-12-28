@@ -27,6 +27,7 @@ function standInProvider() {
       if (good && input.tools && last.role === "user") message = { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name: "get_secret_number", arguments: "{}" } }] };
       else if (good && last.role === "tool") message.content = `The number is ${last.content}`;
       else if (good && input.response_format) message.content = '{"ok": true}';
+      else if (good && Array.isArray(last.content) && last.content.some((p) => p.type === "image_url" && p.image_url.url.startsWith("data:image/png;base64,"))) message.content = "Red";
       else if (good && /code word\?/.test(last.content)) message.content = "KIWI";
       if (input.stream) {
         response.setHeader("content-type", "text/event-stream");
@@ -92,6 +93,12 @@ test("verify runs each capability for real and records only what worked", { time
     await json("models", "disable", "stand-in", "stand-in-good");
     assert.equal((await json("providers", "disable", "stand-in")).status, "DISABLED");
     await assert.rejects(rawaq("providers", "show", "missing"), /No provider with key/);
+
+    // A model that declares image input gets a real image; the answer must name its colour.
+    const [seeing] = (await api("GET", "/api/v1/providers")).items;
+    await api("POST", `/api/v1/providers/${seeing.id}/models`, { modelId: "stand-in-good", displayName: "Good", billingMode: "SELF_HOSTED", inputModalities: ["text", "image"], outputModalities: ["text"] });
+    const [again] = JSON.parse(await rawaq("verify", "stand-in", "--json"));
+    assert.equal(again.tested.find((t) => t.model === "stand-in-good").checks.find((c) => c.capability === "VISION").status, "VERIFIED");
 
     // Verification never enables a model by itself.
     const [added] = (await api("GET", "/api/v1/providers")).items;

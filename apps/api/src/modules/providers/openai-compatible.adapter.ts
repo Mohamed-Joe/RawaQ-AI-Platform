@@ -144,9 +144,9 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       throw new Error("PROVIDER_NETWORK_ERROR", { cause: error });
     }
     if (opened.status < 200 || opened.status >= 300) {
-      const detail = opened.status === 402 ? await readErrorHead(opened.chunks) : "";
+      const detail = opened.status === 402 || opened.status === 429 ? await readErrorHead(opened.chunks) : "";
       opened.close();
-      throw new Error(statusErrorCode(opened.status, this.baseUrl.hostname, detail));
+      throw statusError(opened.status, this.baseUrl.hostname, detail);
     }
     return readChatStream(opened, request.signal);
   }
@@ -228,7 +228,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       throw new Error("PROVIDER_NETWORK_ERROR", { cause: error });
     }
 
-    if (status < 200 || status >= 300) throw new Error(statusErrorCode(status, this.baseUrl.hostname, responseBody));
+    if (status < 200 || status >= 300) throw statusError(status, this.baseUrl.hostname, responseBody);
 
     let parsed: unknown;
     try {
@@ -270,6 +270,19 @@ async function readErrorHead(chunks: AsyncIterable<Buffer | Uint8Array>, limit =
     }
   } catch { /* an unreadable body reads as empty */ }
   return Buffer.concat(parts).subarray(0, limit).toString("utf8");
+}
+
+/** Which limit a 429 names, when the provider says. Only this fixed label leaves the adapter, never the body. */
+export type RateLimitSource = "ACCOUNT_DAILY" | "ACCOUNT_MINUTE" | "UPSTREAM" | "UNSPECIFIED";
+function rateLimitSource(body: string): RateLimitSource {
+  const text = body.toLowerCase();
+  if (text.includes("free-models-per-day")) return "ACCOUNT_DAILY";
+  if (text.includes("free-models-per-min")) return "ACCOUNT_MINUTE";
+  return text.includes("upstream") ? "UPSTREAM" : "UNSPECIFIED";
+}
+function statusError(status: number, host: string, body: string): Error {
+  const error = new Error(statusErrorCode(status, host, body));
+  return status === 429 ? Object.assign(error, { limitSource: rateLimitSource(body) }) : error;
 }
 
 function statusErrorCode(status: number, host = "", body = ""): string {
