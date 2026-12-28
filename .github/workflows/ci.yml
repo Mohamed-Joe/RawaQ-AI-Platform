@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -40,6 +40,15 @@ jobs:
         run: |
           pnpm --filter rawaq-ai check
           pnpm --filter rawaq-ai build
+      - name: Start repairs a removed database client
+        if: runner.os == 'Linux'
+        run: |
+          export RAWAQ_HOME="$RUNNER_TEMP/repair"
+          node packages/cli/bin/rawaq.js start --no-open
+          node packages/cli/bin/rawaq.js stop
+          rm -rf node_modules/.pnpm/@prisma+client*/node_modules/.prisma
+          node packages/cli/bin/rawaq.js start --no-open
+          node packages/cli/bin/rawaq.js stop
       - name: Real install, start, restart, backup and restore
         run: pnpm --filter rawaq-ai test
       - name: The same as root (embedded PostgreSQL runs as its own system user)
@@ -97,6 +106,8 @@ jobs:
           - os: windows-latest
             target: dist:win
           - os: macos-latest
+            target: dist:mac
+          - os: macos-15-intel
             target: dist:mac
           - os: ubuntu-22.04
             target: dist:linux

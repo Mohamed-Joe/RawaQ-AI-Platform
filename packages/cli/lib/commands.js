@@ -214,6 +214,8 @@ export async function start(args = []) {
   requireNode();
   if (!(await readConfig())) await install([]);
   const config = await requireConfig();
+  // Reinstalling packages can drop the generated database client; rebuild it instead of failing to connect.
+  if (!clientGenerated()) { process.stderr.write("Generating the database client...\n"); generateClient(); }
   if (config.DB_MODE === "embedded") await startEmbedded(config);
   assertSafeApplicationRole(config.DATABASE_URL);
   if (!(await supervisorStatus()).running) await assertPortsFree(config);

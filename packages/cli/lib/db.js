@@ -33,8 +33,9 @@ export function clientGenerated() {
 }
 
 export function generateClient() {
-  const result = runPrisma(["generate", "--schema", SCHEMA_PATH]);
-  if (result.status !== 0) throw new CliError("Prisma client generation failed. Check network access to Prisma engine downloads and write access to the package directory.");
+  // Captured, so it never mixes with the answer of a print-mode chat.
+  const result = runPrisma(["generate", "--schema", SCHEMA_PATH], { inherit: false });
+  if (result.status !== 0) throw new CliError(`Prisma client generation failed. Check network access to Prisma engine downloads and write access to the package directory.\n${String(result.stderr).trim().slice(-600)}`);
 }
 
 export async function migrateDeploy(databaseUrl) {

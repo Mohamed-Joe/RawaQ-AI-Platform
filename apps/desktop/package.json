@@ -24,7 +24,7 @@
     "start": "electron .",
     "dist": "node build-installer.cjs",
     "dist:win": "node build-installer.cjs --win nsis --x64",
-    "dist:mac": "node build-installer.cjs --mac dmg zip --universal",
+    "dist:mac": "node build-installer.cjs --mac dmg zip",
     "dist:linux": "node build-installer.cjs --linux AppImage deb rpm --x64"
   },
   "dependencies": {

@@ -29,6 +29,8 @@ jobs:
             target: dist:win
           - os: macos-latest
             target: dist:mac
+          - os: macos-15-intel
+            target: dist:mac
           - os: ubuntu-22.04
             target: dist:linux
     runs-on: ${{ matrix.os }}
