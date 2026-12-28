@@ -41,7 +41,10 @@ const table = {
   agents: () => remote.agents(args),
   approvals: () => remote.approvals(args),
   plan: () => remote.plan(args),
-  chat: () => chat(args),
+  chat: async () => {
+    if (process.stdin.isTTY && !args.includes("-p")) await commands.ensureStarted();
+    await chat(args);
+  },
   "chat-key": () => chatKey(args),
   "providers-check": () => providersCheck(),
   about: () => process.stdout.write(banner({ version: VERSION })),

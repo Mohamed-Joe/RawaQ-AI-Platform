@@ -11,6 +11,7 @@ import {
 import { assertSafeApplicationRole, clientGenerated, createBackup, generateClient, inspectRole, migrateDeploy, provisionApplicationRole, restoreBackup, toolExists } from "./db.js";
 import { runSupervisor, startSupervisor, stopSupervisor, supervisorStatus } from "./supervisor.js";
 import { banner } from "./ui.js";
+import { backupEmbedded, provisionEmbedded, restoreEmbedded, startEmbedded, stopEmbedded } from "./embedded-db.js";
 
 const out = (text = "") => process.stdout.write(`${text}\n`);
 
@@ -70,21 +71,16 @@ export async function install(args) {
 
   let adminUrl = f["admin-database-url"] || process.env.RAWAQ_ADMIN_DATABASE_URL || "";
   let appUrl = f["database-url"] || process.env.RAWAQ_DATABASE_URL || config.DATABASE_URL || "";
-  if (!adminUrl && !appUrl) {
-    out("PostgreSQL is required (not installed by this CLI). Provide either:");
-    out("  - an admin URL, used once to create the restricted 'rawaq_app' role (never stored), or");
-    out("  - the URL of an existing restricted application role.");
-    adminUrl = await prompt("Admin PostgreSQL URL (blank to enter an application URL): ");
-    if (!adminUrl) appUrl = await prompt("Application PostgreSQL URL: ");
-  }
-  if (!adminUrl && !appUrl) throw new CliError("A database is required. Use --admin-database-url or --database-url (or RAWAQ_ADMIN_DATABASE_URL / RAWAQ_DATABASE_URL).", 2);
+  const embedded = !adminUrl && !f["database-url"] && !process.env.RAWAQ_DATABASE_URL && (config.DB_MODE === "embedded" || !appUrl);
+  if (!embedded) delete config.DB_MODE;
 
   if (!clientGenerated()) { out("Generating the database client..."); generateClient(); }
-  if (adminUrl) { out("Creating restricted application role..."); appUrl = provisionApplicationRole(adminUrl); }
+  if (embedded) { out("Setting up the local database..."); appUrl = await provisionEmbedded(config); config.DB_MODE = "embedded"; }
+  else if (adminUrl) { out("Creating restricted application role..."); appUrl = await provisionApplicationRole(adminUrl); }
   assertSafeApplicationRole(appUrl);
   config.DATABASE_URL = appUrl;
   out("Applying database migrations...");
-  migrateDeploy(appUrl);
+  await migrateDeploy(appUrl);
   await writeConfig(config);
   out("");
   process.stdout.write(banner({ version: VERSION, lines: ["installed"] }));
@@ -202,9 +198,16 @@ export async function openConsole(args = []) {
   }
 }
 
+// Used by the terminal chat so a first run needs no separate install or start command.
+export async function ensureStarted() {
+  if (!(await readConfig()) || !(await supervisorStatus()).running) await start(["--no-open"]);
+}
+
 export async function start(args = []) {
   requireNode();
+  if (!(await readConfig())) await install([]);
   const config = await requireConfig();
+  if (config.DB_MODE === "embedded") await startEmbedded(config);
   assertSafeApplicationRole(config.DATABASE_URL);
   const result = await startSupervisor();
   out(result.alreadyRunning ? "Already running." : "Started.");
@@ -217,7 +220,9 @@ export async function start(args = []) {
 }
 
 export async function stop() {
-  out((await stopSupervisor()) ? "Stopped. Database data is untouched." : "Not running.");
+  const stopped = await stopSupervisor();
+  const database = (await readConfig())?.DB_MODE === "embedded" && await stopEmbedded();
+  out(stopped || database ? "Stopped. Database data is untouched." : "Not running.");
 }
 
 export async function restart() {
@@ -307,6 +312,14 @@ export async function doctor() {
 }
 
 export async function backup(args) {
+  if ((await requireConfig()).DB_MODE === "embedded") {
+    const running = (await supervisorStatus()).running;
+    if (running) await stopSupervisor();
+    const { destination, wasRunning } = await backupEmbedded(VERSION);
+    out(`Backup created: ${destination} (contains secrets, keep private)`);
+    if (running) await start(["--no-open"]); else if (wasRunning) await startEmbedded(await requireConfig());
+    return;
+  }
   const { rest } = flags(args);
   const config = await requireConfig();
   if (!config.BACKUP_DATABASE_URL) throw new CliError("Set BACKUP_DATABASE_URL to a backup role with BYPASSRLS first: rawaq config set BACKUP_DATABASE_URL <url>", 2);
@@ -316,7 +329,14 @@ export async function backup(args) {
 
 export async function restore(args) {
   const { flags: f, rest } = flags(args);
-  if (!rest[0]) throw new CliError("Usage: rawaq restore <backup-file> --yes  (restores into the EMPTY database in RESTORE_DATABASE_URL)", 2);
+  if (!rest[0]) throw new CliError("Usage: rawaq restore <backup> --yes  (external PostgreSQL restores into the EMPTY database in RESTORE_DATABASE_URL)", 2);
+  if ((await requireConfig()).DB_MODE === "embedded") {
+    await confirmAction(`Restore ${rest[0]}: stops the services and replaces the local database (the current one is kept aside).`, f);
+    await stopSupervisor();
+    const aside = await restoreEmbedded(rest[0]);
+    out(`Restore succeeded.${aside ? ` Previous database kept in ${aside}` : ""} Run 'rawaq start'.`);
+    return;
+  }
   if ((await supervisorStatus()).running) throw new CliError("Stop services first: rawaq stop", 2);
   const target = process.env.RESTORE_DATABASE_URL;
   if (!target) throw new CliError("Set RESTORE_DATABASE_URL to a BYPASSRLS/admin URL of a new, empty database.", 2);
@@ -328,7 +348,7 @@ export async function restore(args) {
 export async function migrate() {
   const config = await requireConfig();
   assertSafeApplicationRole(config.DATABASE_URL);
-  migrateDeploy(config.DATABASE_URL);
+  await migrateDeploy(config.DATABASE_URL);
 }
 
 function installVersion(version) {
@@ -384,7 +404,7 @@ export async function update(args) {
 export async function postUpdate(args) {
   requireBundledApp();
   const config = await requireConfig();
-  try { assertSafeApplicationRole(config.DATABASE_URL); migrateDeploy(config.DATABASE_URL); }
+  try { assertSafeApplicationRole(config.DATABASE_URL); await migrateDeploy(config.DATABASE_URL); }
   catch (error) { process.stderr.write(`${error.message}\n`); process.exitCode = 2; return; }
   if (args.includes("--start")) {
     try { await startSupervisor(); } catch (error) { process.stderr.write(`${error.message}\n`); process.exitCode = 3; }
@@ -409,10 +429,11 @@ export async function uninstall(args) {
   const { flags: f } = flags(args);
   await confirmAction(`Uninstall: stops the services and removes the global npm package${f.purge ? ` AND deletes ALL local data in ${dataDir()}` : " (local data is kept)"}.`, f);
   await stopSupervisor();
+  if ((await readConfig())?.DB_MODE === "embedded") await stopEmbedded();
   if (f.purge) {
     if (f.yes !== true && (await prompt(`Delete ALL local data in ${dataDir()} (config, keys, logs, backups)? Type DELETE: `)) !== "DELETE") throw new CliError("Cancelled.", 2);
     await rm(dataDir(), { recursive: true, force: true });
-    out("Local data deleted. The PostgreSQL database was not touched.");
+    out("Local data deleted, including the bundled database if one was used. External PostgreSQL databases were not touched.");
   } else out(`Configuration, backups and logs kept in ${dataDir()} (use --purge to delete). The PostgreSQL database is never dropped.`);
   out(`Removing the npm package...`);
   npm(["uninstall", "--global", PACKAGE_NAME]);
@@ -451,7 +472,7 @@ export const HELP = `${APP_NAME} CLI (rawaq) ${VERSION}
 Usage: rawaq [command] [options]        rawaq help = this list
 
 START HERE (first time)
-  1. rawaq install --admin-database-url URL   Prepare the platform (PostgreSQL must already run; it is never installed by this CLI)
+  1. rawaq install --admin-database-url URL   Prepare the platform (the database is set up automatically)
   2. rawaq start                              Start it. The administrator account is created for you, no sign-up form
   3. rawaq open                               Open the web console already signed in
 
@@ -500,7 +521,7 @@ HOW THE WEB CONSOLE WORKS
               Models are reached only through the gateway, using the provider keys you paste in the console.
   Happens:    free models only; a model is checked before use; quota use and warnings show in the console.
   Never:      no paid model is used, no model weights are downloaded, no provider is activated without your key,
-              keys are never printed or logged, PostgreSQL is never installed or dropped.
+              keys are never printed or logged, external databases are never dropped.
 `;
 
 export { runSupervisor };

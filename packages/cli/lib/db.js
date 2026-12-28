@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { chmod, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { applyMigrations, execute } from "./migrate.js";
 import { PKG_ROOT, SCHEMA_PATH, VERSION, CliError, ensureDirs, redact } from "./core.js";
 
 const require = createRequire(import.meta.url);
@@ -36,9 +37,9 @@ export function generateClient() {
   if (result.status !== 0) throw new CliError("Prisma client generation failed. Check network access to Prisma engine downloads and write access to the package directory.");
 }
 
-export function migrateDeploy(databaseUrl) {
-  const result = runPrisma(["migrate", "deploy", "--schema", SCHEMA_PATH], { databaseUrl });
-  if (result.status !== 0) throw new CliError("Database migration failed. The database was not modified beyond already-applied migrations.", 2);
+export async function migrateDeploy(databaseUrl) {
+  try { await applyMigrations(databaseUrl, join(PKG_ROOT, "prisma", "migrations")); }
+  catch (error) { throw new CliError(`Database migration failed: ${error.message}. Already applied migrations are unchanged.`, 2); }
 }
 
 // Returns { ok, rolsuper, rolbypassrls } for the role in the URL, or { ok:false, error }.
@@ -63,9 +64,14 @@ export function assertSafeApplicationRole(databaseUrl) {
 
 const quote = (identifier) => `"${identifier.replaceAll('"', '""')}"`;
 
+export async function createDatabase(adminUrl, name) {
+  try { await execute(adminUrl, (db) => db.query(`CREATE DATABASE ${quote(name)}`)); }
+  catch (error) { if (error.code !== "42P04") throw new CliError(`Could not create the database: ${error.message}`, 2); }
+}
+
 // Creates (or resets the password of) the restricted application role using an
 // admin connection that is used once and never stored.
-export function provisionApplicationRole(adminUrl) {
+export async function provisionApplicationRole(adminUrl) {
   const admin = new URL(adminUrl);
   const database = decodeURIComponent(admin.pathname.slice(1));
   if (!database) throw new CliError("The admin database URL must include a database name.", 2);
@@ -81,8 +87,8 @@ GRANT CONNECT ON DATABASE ${quote(database)} TO rawaq_app;
 ALTER DATABASE ${quote(database)} OWNER TO rawaq_app;
 ALTER SCHEMA public OWNER TO rawaq_app;
 `;
-  const result = runPrisma(["db", "execute", "--url", adminUrl, "--stdin"], { input: sql });
-  if (result.status !== 0) throw new CliError("Could not create the application database role with the admin URL.", 2);
+  try { await execute(adminUrl, (db) => db.query(sql)); }
+  catch (error) { throw new CliError(`Could not create the application database role with the admin URL: ${error.message}`, 2); }
   const app = new URL(adminUrl);
   app.username = "rawaq_app";
   app.password = password;

@@ -58,7 +58,7 @@ export const DEFAULTS = {
 // Keys the user may change with `rawaq config set`. Secrets that would break
 // stored data if changed (SECRETS_MASTER_KEY) are deliberately not editable.
 export const EDITABLE_KEYS = ["API_HOST", "API_PORT", "WEB_HOST", "WEB_PORT", "WEB_ORIGIN", "API_BASE_URL", "DATABASE_URL", "BACKUP_DATABASE_URL", "LOG_LEVEL", "HF_OAUTH_CLIENT_ID"];
-export const SECRET_KEYS = ["DATABASE_URL", "BACKUP_DATABASE_URL", "BOOTSTRAP_TOKEN", "LOCAL_ADMIN_TOKEN", "SECRETS_MASTER_KEY"];
+export const SECRET_KEYS = ["DATABASE_URL", "BACKUP_DATABASE_URL", "BOOTSTRAP_TOKEN", "LOCAL_ADMIN_TOKEN", "SECRETS_MASTER_KEY", "EMBEDDED_PG_PASSWORD"];
 
 export function parseEnv(text) {
   const values = {};

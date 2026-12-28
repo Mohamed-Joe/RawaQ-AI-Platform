@@ -42,10 +42,11 @@
     "coding-agents"
   ],
   "scripts": {
-    "check": "node --check bin/rawaq.js && node --check lib/core.js && node --check lib/db.js && node --check lib/supervisor.js && node --check lib/commands.js && node --check lib/remote.js && node --check lib/chat.js && node --check lib/ui.js && node --check lib/tools.js",
+    "check": "node --check bin/rawaq.js && node --check lib/core.js && node --check lib/db.js && node --check lib/supervisor.js && node --check lib/commands.js && node --check lib/remote.js && node --check lib/chat.js && node --check lib/ui.js && node --check lib/tools.js && node --check lib/embedded-db.js && node --check lib/migrate.js",
     "build": "node scripts/build-app.mjs",
     "prepack": "node scripts/build-app.mjs",
-    "postinstall": "node bin/rawaq.js about || true"
+    "postinstall": "node bin/rawaq.js about || true",
+    "test": "node --test test/*.test.mjs"
   },
   "author": {
     "name": "Mr. Joe",
@@ -53,9 +54,17 @@
   },
   "dependencies": {
     "@prisma/client": "6.19.3",
-    "prisma": "6.19.3"
+    "prisma": "6.19.3",
+    "pg": "8.16.3"
   },
   "prisma": {
     "schema": "prisma/schema.prisma"
+  },
+  "optionalDependencies": {
+    "@embedded-postgres/darwin-arm64": "18.4.0-beta.17",
+    "@embedded-postgres/darwin-x64": "18.4.0-beta.17",
+    "@embedded-postgres/linux-arm64": "18.4.0-beta.17",
+    "@embedded-postgres/linux-x64": "18.4.0-beta.17",
+    "@embedded-postgres/windows-x64": "18.4.0-beta.17"
   }
 }

@@ -3,6 +3,7 @@ import { closeSync, existsSync, fstatSync, ftruncateSync, openSync } from "node:
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { APP_DIR, CLI_ENTRY, CliError, VERSION, apiUrl, ensureDirs, paths, probe, requireBundledApp, requireConfig, sleep, webUrl } from "./core.js";
+import { startEmbedded } from "./embedded-db.js";
 
 const HEARTBEAT_MS = 5000;
 const STALE_MS = 20000;
@@ -72,7 +73,10 @@ export async function runSupervisor() {
   await ensureDirs();
   const p = paths();
   // The web server reads the local owner file to open the console on this computer without a sign-in form.
-  const env = { ...process.env, ...config, RAWAQ_LOCAL_OWNER_FILE: p.localOwner };
+  if (config.DB_MODE === "embedded") await startEmbedded(config);
+  // The services never receive the database superuser password.
+  const { EMBEDDED_PG_PASSWORD: _superuser, ...serviceConfig } = config;
+  const env = { ...process.env, ...serviceConfig, RAWAQ_LOCAL_OWNER_FILE: p.localOwner };
   const services = [
     { name: "api", file: join(APP_DIR, "api.cjs") },
     { name: "web", file: join(APP_DIR, "web", "server.mjs") }
