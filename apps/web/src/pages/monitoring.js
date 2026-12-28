@@ -5,8 +5,8 @@ const dot = (ok) => `<i class="mon-dot ${ok ? "ok" : "bad"}"></i>`;
 
 export async function render() {
   content.innerHTML = `${runtimePageHeader("monitoringTitle", "Health of the platform and of every connected provider.")}<section class="panel"><h2>Platform</h2><ul class="lv-list" id="mon-core"><li>Checking...</li></ul></section>
-    <section class="panel" style="margin-top:16px"><h2>Providers</h2><div id="mon-providers" class="mon-grid"></div></section>
-    <section class="panel" style="margin-top:16px"><h2>Paired device events</h2><p class="lv-note">What your paired computers reported. Heartbeats are summarized.</p><div id="mon-logs"></div></section>`;
+    <section class="panel gap-top"><h2>Providers</h2><div id="mon-providers" class="mon-grid"></div></section>
+    <section class="panel gap-top"><h2>Paired device events</h2><p class="lv-note">What your paired computers reported. Heartbeats are summarized.</p><div id="mon-logs"></div></section>`;
   const core = content.querySelector("#mon-core");
   try { const h = await apiRequest("/api/v1/health"); core.innerHTML = `<li><span>API</span><strong>${dot(h.checks?.api)} ${h.checks?.api ? "Running" : "Down"}</strong></li><li><span>Database</span><strong>${dot(h.checks?.database)} ${h.checks?.database ? "Connected" : "Unreachable"}</strong></li>`; }
   catch { core.innerHTML = `<li><span>API</span><strong>${dot(false)} Not reachable</strong></li>`; }

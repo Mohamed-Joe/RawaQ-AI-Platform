@@ -7,6 +7,6 @@ export function providerLogo(name, size = 28) {
   const src = providerLogos[logoKey(name)];
   const label = escapeHtml(name);
   return src
-    ? `<span class="logo-chip" style="--s:${size}px" title="${label}"><img src="${src}" alt="${label}" width="${size}" height="${size}" loading="lazy"/></span>`
-    : `<span class="logo-chip" style="--s:${size}px" title="${label}">${brandMark(name)}</span>`;
+    ? `<span class="logo-chip" data-s="${size}" title="${label}"><img src="${src}" alt="${label}" width="${size}" height="${size}" loading="lazy"/></span>`
+    : `<span class="logo-chip" data-s="${size}" title="${label}">${brandMark(name)}</span>`;
 }

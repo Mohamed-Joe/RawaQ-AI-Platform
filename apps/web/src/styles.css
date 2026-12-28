@@ -733,6 +733,7 @@ textarea{padding:10px 14px;min-height:96px}
 .mdl-grid-in{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
 /* Live panel and shared provider logo chip */
 .logo-chip{display:inline-grid;place-items:center;width:var(--s,28px);height:var(--s,28px);border-radius:8px;background:var(--panel-2,rgba(255,255,255,.06));border:1px solid var(--line);overflow:hidden;flex:none}
+.logo-chip[data-s="32"]{--s:32px}.logo-chip[data-s="36"]{--s:36px}.logo-chip[data-s="40"]{--s:40px}.gap-top{margin-top:16px}
 .logo-chip img{width:70%;height:70%;object-fit:contain}.logo-chip .generated-mark{width:100%;height:100%}
 .lv-grid{grid-template-columns:1fr 1fr}.lv-logos{display:flex;flex-wrap:wrap;gap:10px}
 .lv-pill{font-style:normal;font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line)}
