@@ -11,6 +11,7 @@ import { ProviderAdapterRegistry } from "./provider-adapter.registry";
 import { isLocalAggregatorProviderKey } from "./provider-ecosystem.schemas";
 import { isQuotaLimited, modelTier, parseQuotaPolicy } from "./model-tier";
 import { DenyFreeQuotaGuard, type FreeQuotaGuard } from "./free-quota.guard";
+import { costOf, DenyPaidSpendGuard, type PaidSpendGuard } from "../billing/paid-spend.guard";
 
 export interface GatewayUsageRecorder {
   record(input: {
@@ -26,6 +27,8 @@ export interface GatewayUsageRecorder {
     usage?: ProviderExecutionResult["usage"];
     routing?: ProviderExecutionResult["routing"];
     errorCode?: string;
+    tier?: "FREE" | "PAID";
+    cost?: number;
   }): Promise<void>;
 }
 
@@ -51,6 +54,7 @@ export class UnifiedGatewayService {
     private readonly usage: GatewayUsageRecorder,
     private readonly costPolicy: ProviderCostPolicy = new FreeOnlyProviderPolicy(),
     private readonly quotaGuard: FreeQuotaGuard = new DenyFreeQuotaGuard(),
+    private readonly spendGuard: PaidSpendGuard = new DenyPaidSpendGuard(),
   ) {}
 
   /** All admission checks and reservations. The caller owns `release` from here on and must call it exactly once. */
@@ -75,8 +79,9 @@ export class UnifiedGatewayService {
     if (isLocalAggregatorProviderKey(provider.key) && model.billingMode === "SELF_HOSTED") {
       throw new Error("AGGREGATOR_UPSTREAM_MODEL_CANNOT_BE_SELF_HOSTED");
     }
-    // Free models only. A model that is paid, or not proven free, is never called.
-    if (modelTier(model) === "BLOCKED") throw new Error("MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
+    // The request's tier and the model's tier must match; there is no fallback across them.
+    const paid = input.tier === "PAID";
+    if (modelTier(model) !== input.tier) throw new Error(paid ? "MODEL_NOT_IN_PAID_TIER" : "MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
     const requiredCapability: Record<string, string[]> = {
       CHAT: ["TEXT_GENERATION"],
       STRUCTURED: ["STRUCTURED_OUTPUT"],
@@ -104,7 +109,8 @@ export class UnifiedGatewayService {
     const credential = provider.secretReference ? await this.credentials.resolve(provider.secretReference, scope) : "";
 
     // Before a chat model is chosen, prove it answers and is free for this key (cached, so the probe costs one call per window).
-    if (input.operation === "CHAT") await this.probeModel({ provider, model, adapter, credential, quotaPolicy, modelKey: input.modelKey }, scope);
+    // A probe of a paid model would itself cost money, so paid models are not probed.
+    if (input.operation === "CHAT" && !paid) await this.probeModel({ provider, model, adapter, credential, quotaPolicy, modelKey: input.modelKey }, scope);
 
     const request: ProviderExecutionRequest = {
       model: input.modelKey,
@@ -120,7 +126,7 @@ export class UnifiedGatewayService {
       ...(input.tools?.length ? { tools: input.tools } : {}),
       ...(input.tools?.length && input.toolChoice ? { toolChoice: input.toolChoice } : {}),
       ...(input.input !== undefined ? { input: input.input } : {}),
-      parameters: input.parameters,
+      parameters: paid && typeof outputLimit !== "number" ? { ...input.parameters, max_tokens: paidOutputCap(model.maxOutputTokens) } : input.parameters,
       requestId: input.requestId,
     };
 
@@ -133,8 +139,15 @@ export class UnifiedGatewayService {
             (typeof outputLimit === "number" ? outputLimit : model.maxOutputTokens ?? 4096),
         })
       : undefined;
-    const release = () => { releaseQuota?.(); };
-    return { input, provider, model, adapter, request, credential, release, started };
+    let spend: PaidReservation | undefined;
+    if (paid) {
+      const prices = { inputPricePerMillion: model.inputPricePerMillion!, outputPricePerMillion: model.outputPricePerMillion! };
+      // One token per character over-counts the prompt, which keeps the reservation above the real cost.
+      const worstCase = costOf(prices, promptCharacters(input), typeof outputLimit === "number" ? outputLimit : paidOutputCap(model.maxOutputTokens));
+      spend = { prices, worstCase, release: await this.spendGuard.reserve(scope, worstCase) };
+    }
+    const release = () => { releaseQuota?.(); spend?.release(); };
+    return { input, provider, model, adapter, request, credential, release, started, spend };
   }
 
   private readonly probes = new Map<string, { ok: boolean; at: number; code?: string }>();
@@ -179,11 +192,12 @@ export class UnifiedGatewayService {
   }
 
   /** A provider asking for payment proves the model is not free for this key: stop using it. */
-  private async excludeIfPaid(p: { provider: { id: string }; model: { id: string } }, scope: ProviderRequestScope, errorCode: string) {
-    if (errorCode === "PROVIDER_PAYMENT_REQUIRED") await this.providers.excludePaidModel(p.provider.id, p.model.id, scope);
+  private async excludeIfPaid(p: { spend?: PaidReservation | undefined; provider: { id: string }; model: { id: string } }, scope: ProviderRequestScope, errorCode: string) {
+    // For a paid call "payment required" means no credit, not a wrongly labelled free model.
+    if (!p.spend && errorCode === "PROVIDER_PAYMENT_REQUIRED") await this.providers.excludePaidModel(p.provider.id, p.model.id, scope);
   }
 
-  private recordFailure(p: { input: { requestId: string; modelKey: string; operation: string }; provider: { id: string; key: string }; started: number }, scope: ProviderRequestScope, errorCode: string) {
+  private recordFailure(p: { spend?: PaidReservation | undefined; input: { requestId: string; modelKey: string; operation: string }; provider: { id: string; key: string }; started: number }, scope: ProviderRequestScope, errorCode: string) {
     return this.usage.record({
       scope,
       requestId: p.input.requestId,
@@ -195,6 +209,7 @@ export class UnifiedGatewayService {
       success: false,
       durationMs: Date.now() - p.started,
       errorCode,
+      ...charge(p.spend, undefined, errorCode),
     });
   }
 
@@ -232,6 +247,7 @@ export class UnifiedGatewayService {
           errorCode: normalizedError instanceof Error
             ? normalizedError.message
             : "UNKNOWN_ERROR",
+          ...charge(prepared.spend, undefined, normalizedError instanceof Error ? normalizedError.message : "UNKNOWN_ERROR"),
         });
         await this.excludeIfPaid(prepared, scope, normalizedError instanceof Error ? normalizedError.message : "");
       } finally { release(); }
@@ -252,6 +268,7 @@ export class UnifiedGatewayService {
         success: true,
         durationMs: Date.now() - started,
         ...(result.usage ? { usage: result.usage } : {}),
+        ...charge(prepared.spend, result.usage),
         ...(result.routing ? { routing: result.routing } : {}),
       });
     } finally { release(); }
@@ -305,6 +322,7 @@ export class UnifiedGatewayService {
             ...(scope.taskId ? { taskId: scope.taskId } : {}),
             success: true, durationMs: Date.now() - started,
             ...(usage ? { usage } : {}),
+            ...charge(prepared.spend, usage),
           });
         }
       } finally { cleanup(); release(); }
@@ -343,6 +361,20 @@ export class UnifiedGatewayService {
 }
 
 const MAX_STREAM_MILLISECONDS = 10 * 60_000;
+
+interface PaidReservation { prices: { inputPricePerMillion: number; outputPricePerMillion: number }; worstCase: number; release: () => void }
+
+const paidOutputCap = (modelLimit: number | null) => Math.min(modelLimit ?? 1024, 4096);
+
+/** Rejections the provider does not bill. Any other failure may have been billed, so it is charged in full. */
+const UNBILLED_ERRORS = new Set(["PROVIDER_AUTHENTICATION_FAILED", "PROVIDER_RATE_LIMITED", "PROVIDER_PAYMENT_REQUIRED", "PROVIDER_ACCOUNT_CREDIT_REQUIRED", "PROVIDER_MODEL_NOT_FOUND"]);
+
+function charge(spend: PaidReservation | undefined, usage?: ProviderExecutionResult["usage"], errorCode?: string): { tier?: "PAID"; cost?: number } {
+  if (!spend) return {};
+  if (errorCode) return { tier: "PAID", cost: UNBILLED_ERRORS.has(errorCode) ? 0 : spend.worstCase };
+  // Without token counts the worst case is charged, never zero.
+  return { tier: "PAID", cost: usage?.inputTokens !== undefined && usage.outputTokens !== undefined ? costOf(spend.prices, usage.inputTokens, usage.outputTokens) : spend.worstCase };
+}
 
 /** For adapters without native streaming: the completed answer replayed as one burst of events. */
 async function* emulatedStream(result: ProviderExecutionResult): AsyncGenerator<ProviderStreamEvent, void> {

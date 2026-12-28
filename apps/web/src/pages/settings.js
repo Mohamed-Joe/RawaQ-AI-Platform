@@ -23,6 +23,7 @@ export async function renderSettings() {
       <label class="st-file">Plugin manifest (.json)<input type="file" id="st-plugin-file" accept=".json,application/json"/></label>
       <p class="st-note">Installing from the terminal or the desktop app is not built yet. Use the files above for now.</p>`),
     card("st-usage", "shield-check", "Usage rules", `<div id="st-usage-body"><p class="pd-empty">Loading…</p></div>`),
+    card("st-paid", "shield-check", "Paid models", `<div id="st-paid-body"><p class="pd-empty">Loading…</p></div>`),
   ].join("");
 
   grid.querySelector("#st-name-form").addEventListener("submit", (event) => {
@@ -72,14 +73,19 @@ export async function renderSettings() {
     try { warnings = await apiRequest("/api/v1/models/warnings"); } catch { /* manager only */ }
     body.innerHTML = kv([
       ["Free models", policy ? (policy.freeModelsEnabled ? "Allowed" : "Turned off. Turn on in Models, then choose which ones to use.") : "Sign in to see it"],
-      ["Paid models", "Blocked. They are never listed or used."],
+      ["Paid models", "A separate tier, off by default. Used only when a request names it."],
       ["Models with unknown pricing", warnings ? `${warnings.unverified} not used until proven free` : "—"],
       ["Paid models hidden", warnings ? String(warnings.excludedPaid.length) : "—"],
       ["Limits", "A model needs a request limit before it can run. Without one, requests are refused."],
       ["Warnings", "A message appears when a model's free limit is almost used up or used up."],
     ]) + `<p class="st-note">OpenRouter's documented limits for its free models: 20 requests per minute, and 50 per day (1,000 per day if you have bought at least 10 credits). Check OpenRouter's limits page for changes.</p><a class="text-button" href="/models">Open models</a>`;
   };
-  const refreshAll = async () => { await Promise.all([loadPlatform(), loadProviders(), loadUsage()]); };
+  const loadPaid = async () => {
+    const body = grid.querySelector("#st-paid-body");
+    const { renderPaidPanel } = await import("../paid-panel.js");
+    await renderPaidPanel(body);
+  };
+  const refreshAll = async () => { await Promise.all([loadPlatform(), loadProviders(), loadUsage(), loadPaid()]); };
   grid.querySelector("#st-refresh").addEventListener("click", async (e) => { const b = e.currentTarget; b.disabled = true; await refreshAll(); b.disabled = false; showToast("Updated"); });
   await refreshAll();
 

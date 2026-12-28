@@ -8,7 +8,7 @@
   <a href="https://www.npmjs.com/package/rawaq-ai"><img src="https://img.shields.io/npm/v/rawaq-ai?label=rawaq-ai&logo=npm&color=cb3837" alt="npm version"></a>
   <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0">
   <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white" alt="Node.js 22+">
-  <img src="https://img.shields.io/badge/models-free%20only-2ea44f" alt="Free models only">
+  <img src="https://img.shields.io/badge/models-free%20by%20default-2ea44f" alt="Free models by default">
   <img src="https://img.shields.io/badge/status-pre--release-orange" alt="Pre-release">
 </p>
 
@@ -23,9 +23,9 @@
 
 ## What it is
 
-RawaQ AI sits between your projects and AI providers. Every request goes through one gateway that picks an eligible free model, checks that it answers, enforces its quota and records usage. Agents act only through roles, skills and approvals that you control.
+RawaQ AI sits between your projects and AI providers. Every request goes through one gateway that picks an eligible model (free unless the request names the paid tier), checks that it answers, enforces its quota and records usage. Agents act only through roles, skills and approvals that you control.
 
-- **Free models only.** There is no paid section. A paid model is detected and excluded in the backend; you only see warnings (excluded models, quota used and left).
+- **Free by default, paid strictly separate.** Free requests never reach a paid model. The paid tier is off until the owner enables it, authorizes spending, sets a monthly limit and enters model prices; a request uses it only by naming it (`paid:provider/model` or `paid:auto`).
 - **Bring your own keys.** Paste a provider key in the web console and press Connect. The key is verified automatically and stored encrypted.
 - **Web console and terminal.** One package gives you the API, the console and the `rawaq` command.
 - **Governed agents.** Roles and skills are JSON. Anything external or irreversible needs a single-use approval from you.

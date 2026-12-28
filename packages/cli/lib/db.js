@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { chmod, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { applyMigrations, execute } from "./migrate.js";
 import { PKG_ROOT, SCHEMA_PATH, VERSION, CliError, ensureDirs, redact } from "./core.js";
 
@@ -25,7 +26,12 @@ function runPrisma(args, { databaseUrl, input, inherit = true } = {}) {
   return result;
 }
 
+// The generated client must match the schema of this version, not merely exist.
+const CLIENT_MARKER = join(PKG_ROOT, "prisma", ".client-schema");
+const schemaHash = () => createHash("sha256").update(readFileSync(SCHEMA_PATH)).digest("hex");
+
 export function clientGenerated() {
+  try { if (readFileSync(CLIENT_MARKER, "utf8") !== schemaHash()) return false; } catch { return false; }
   const result = spawnSync(process.execPath, ["-e", "const {PrismaClient}=require('@prisma/client');new PrismaClient()"], {
     cwd: PKG_ROOT, stdio: "ignore", windowsHide: true, env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL || "postgresql://x:x@127.0.0.1:5432/x" }
   });
@@ -36,6 +42,7 @@ export function generateClient() {
   // Captured, so it never mixes with the answer of a print-mode chat.
   const result = runPrisma(["generate", "--schema", SCHEMA_PATH], { inherit: false });
   if (result.status !== 0) throw new CliError(`Prisma client generation failed. Check network access to Prisma engine downloads and write access to the package directory.\n${String(result.stderr).trim().slice(-600)}`);
+  try { writeFileSync(CLIENT_MARKER, schemaHash()); } catch { /* read-only install: regenerates next start */ }
 }
 
 export async function migrateDeploy(databaseUrl) {

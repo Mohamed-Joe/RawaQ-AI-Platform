@@ -26,7 +26,7 @@ export async function renderProviderDetail(key) {
         <li>Paste it below and press Connect. The key is stored encrypted and is never shown again.</li>
         <li>The platform checks the key and lists the models it can use. It does not run any model while checking.</li>
         <li>If the check passes, the provider is turned on. If it fails, nothing is turned on.</li>
-        <li>Models stay off until you turn them on. Paid models are never offered.</li></ol></section>
+        <li>Models stay off until you turn them on. Paid models are a separate tier, set up under Settings.</li></ol></section>
       ${policy ? `<p class="pc-policy">Connecting providers is turned off in the platform settings. <button type="button" class="primary-button" id="pd-allow">Turn on</button></p>` : ""}
       <form class="panel pd-form" id="pd-form"><h3>${saved ? "Replace the API key" : "API key"}</h3>
         <input type="password" name="apiKey" autocomplete="off" spellcheck="false" placeholder="Paste your ${escapeHtml(preset.name)} API key" aria-label="${escapeHtml(preset.name)} API key" required/>
@@ -54,7 +54,7 @@ export async function renderProviderDetail(key) {
       const free = items.filter(isFree), paid = items.filter(isPaid), unknown = items.filter((m) => !isFree(m) && !isPaid(m));
       const group = (title, models) => models.length ? `<details class="pd-dropdown"><summary>${escapeHtml(title)} <b>${models.length}</b></summary><ul class="pd-model-grid">${models.map(row).join("")}</ul></details>` : "";
       list.innerHTML = (group("Free models", free) + group("Pricing not verified", unknown)) || `<p class="pd-empty">No free models found for this key.</p>`;
-      if (paid.length) list.insertAdjacentHTML("beforeend", `<p class="pd-note">${paid.length} paid models are hidden and blocked by the free-only policy.</p>`);
+      if (paid.length) list.insertAdjacentHTML("beforeend", `<p class="pd-note">${paid.length} paid models are not part of the free tier. Set their prices under Settings, Paid models.</p>`);
       list.querySelectorAll("[data-enable]").forEach((b) => b.addEventListener("click", async () => { const { openEnableDialog } = await import("../model-enable.js"); openEnableDialog(provider, items.find((m) => m.modelId === b.dataset.enable), () => loadModels(provider, true)); }));
       const shown = [...free, ...unknown];
       usage.innerHTML = `<p class="pd-empty">Usage is recorded when requests run through the gateway. None recorded yet, and ${escapeHtml(preset.name)} does not report usage through its API.</p>

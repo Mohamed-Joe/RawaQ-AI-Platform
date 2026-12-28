@@ -146,7 +146,7 @@ async function streamChat({ state, model, messages, tools, signal, onText }) {
     const body = await res.json().catch(() => ({}));
     const detail = body.error?.message ?? body.message ?? "";
     if (res.status === 401) throw new CliError("The terminal key was rejected. Run /key to create a new one.", 2);
-    throw new CliError(/NO_COMPATIBLE_MODEL/.test(detail ?? "") ? "No free model is ready. In the web console open Providers, press Test connection, then enable a model in Models. A connection test stays valid for 5 minutes." : `Gateway error ${res.status}${detail ? `: ${detail}` : ""}`, 2);
+    throw new CliError(/NO_COMPATIBLE_MODEL/.test(detail ?? "") ? String(model).startsWith("paid:") ? "No paid model is available. Paid models are off until they are enabled and priced under Settings, Paid models." : "No free model is ready. In the web console open Providers, press Test connection, then enable a model in Models. A connection test stays valid for 5 minutes." : `Gateway error ${res.status}${detail ? `: ${detail}` : ""}`, 2);
   }
   const reader = res.body.getReader(); const decoder = new TextDecoder();
   let buffer = ""; let content = ""; let finish = null; let used = null; const calls = [];

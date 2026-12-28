@@ -30,10 +30,10 @@ export class ModelSelectionService {
     const eligible = models.filter((model) => {
       if (!model.enabled) return false;
       if (model.availability !== "AVAILABLE") return false;
-      // Free models only.
-      if (modelTier(model) !== "FREE") return false;
+      // Free and paid are separate pools; a request only ever sees its own.
+      if (modelTier(model) !== request.tier) return false;
       if (request.requirePrivacyApproved && model.privacyApproved !== true) return false;
-      if (request.requireFree && model.billingMode !== "SELF_HOSTED" && ![
+      if (request.tier === "FREE" && request.requireFree && model.billingMode !== "SELF_HOSTED" && ![
         "VERIFIED_FREE", "VERIFIED_LIMITED",
       ].includes(model.freeTierStatus ?? "UNKNOWN")) return false;
       // A limited-free model is routable only with a valid quota policy to enforce.

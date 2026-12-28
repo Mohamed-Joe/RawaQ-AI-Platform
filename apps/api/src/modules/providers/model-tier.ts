@@ -1,9 +1,12 @@
 /**
  * The platform runs free models only:
  *  - FREE: self-hosted, FREE + VERIFIED_FREE, or FREE_LIMITED under an enforced quota.
- *  - BLOCKED: everything else (paid, trial, credits, subscription, unknown).
+ *  - PAID: pay-per-token with both prices entered; spending is checked separately and is off by default.
+ *  - BLOCKED: everything else (unpriced, trial, credits, subscription, unknown).
  */
-export type ModelTier = "FREE" | "BLOCKED";
+export type ModelTier = "FREE" | "PAID" | "BLOCKED";
+/** A request names its tier. A FREE request never reaches a paid model, and the other way round. */
+export type RequestTier = "FREE" | "PAID";
 
 /** Why a model is not used: it is known to cost money, or nothing proves that it is free. */
 export function isPaidModel(model: { billingMode?: string | undefined; freeTierStatus?: string | undefined }): boolean {
@@ -52,7 +55,13 @@ export function parseQuotaPolicy(rateLimits: unknown): FreeQuotaPolicy | null {
   return Object.keys(policy).length > 0 ? policy : null;
 }
 
-export function modelTier(model: { billingMode?: string | undefined; freeTierStatus?: string | undefined }): ModelTier {
+export function hasPrices(model: { inputPricePerMillion?: number | null | undefined; outputPricePerMillion?: number | null | undefined }): boolean {
+  const input = model.inputPricePerMillion, output = model.outputPricePerMillion;
+  return typeof input === "number" && typeof output === "number" && Number.isFinite(input) && Number.isFinite(output) && input >= 0 && output >= 0 && input + output > 0;
+}
+
+export function modelTier(model: { billingMode?: string | undefined; freeTierStatus?: string | undefined; inputPricePerMillion?: number | null | undefined; outputPricePerMillion?: number | null | undefined }): ModelTier {
+  if (model.billingMode === "PAY_PER_TOKEN" && hasPrices(model)) return "PAID";
   if (model.billingMode === "SELF_HOSTED") return "FREE";
   if (model.billingMode === "FREE" && model.freeTierStatus === "VERIFIED_FREE") return "FREE";
   if (isQuotaLimited(model)) return "FREE";

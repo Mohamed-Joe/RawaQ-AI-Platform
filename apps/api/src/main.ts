@@ -163,7 +163,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     USERNAME_INVALID: 400, ROLE_NOT_FOUND: 404, USER_NOT_FOUND: 404, SESSION_NOT_FOUND: 404,
     LAST_PLATFORM_OWNER: 409, SELF_DEACTIVATION_DENIED: 409,
     "Password must contain at least 12 characters": 400,
-    ANONYMOUS_AUTH_LOCAL_ONLY: 400, PROVIDER_API_KEY_REQUIRED: 400, PROVIDER_TYPE_UNSUPPORTED: 400,
+    ANONYMOUS_AUTH_LOCAL_ONLY: 400, PROVIDER_API_KEY_REQUIRED: 400, PROVIDER_TYPE_UNSUPPORTED: 400, PAID_MODELS_DISABLED: 403, PAID_SPENDING_NOT_AUTHORIZED: 403, PAID_LIMIT_REQUIRED: 409, PAID_LIMIT_EXCEEDED: 429, PAID_PRICE_REQUIRED: 409, MODEL_NOT_IN_PAID_TIER: 409,
     PROVIDER_API_KEY_INVALID: 400,
     PROVIDER_BLOCKED_BY_FREE_ONLY_POLICY: 409,
     PROVIDER_QUOTA_ENFORCEMENT_UNAVAILABLE: 409,
@@ -874,6 +874,11 @@ async function route(request: IncomingMessage, response: ServerResponse, request
   }
   if (path === "/api/v1/model-policies" && method === "PUT") {
     send(response, 200, await providers.setModelAvailabilityPolicy(actor, await readJson(request)), requestId);
+    return;
+  }
+  const modelPricingMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/models\/([^/]+)\/pricing$/);
+  if (modelPricingMatch && method === "PUT") {
+    send(response, 200, await providers.setModelPricing(actor, modelPricingMatch[1]!, decodeURIComponent(modelPricingMatch[2]!), await readJson(request)), requestId);
     return;
   }
   if (path === "/api/v1/platform/model-policies" && method === "GET") {

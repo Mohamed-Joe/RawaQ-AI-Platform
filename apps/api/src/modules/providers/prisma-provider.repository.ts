@@ -59,6 +59,8 @@ export class PrismaProviderRepository implements ProviderRepository {
         privacyApproved: true,
         billingMode: true,
         freeTierStatus: true,
+        inputPricePerMillion: true,
+        outputPricePerMillion: true,
         contextWindow: true,
         maxOutputTokens: true,
       },
@@ -66,6 +68,8 @@ export class PrismaProviderRepository implements ProviderRepository {
     if (!model) return null;
     return {
       ...model,
+      inputPricePerMillion: model.inputPricePerMillion == null ? null : Number(model.inputPricePerMillion),
+      outputPricePerMillion: model.outputPricePerMillion == null ? null : Number(model.outputPricePerMillion),
       capabilities: Array.isArray(model.capabilities)
         ? model.capabilities.filter((value): value is string => typeof value === "string")
         : [],

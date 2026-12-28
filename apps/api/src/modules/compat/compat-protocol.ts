@@ -45,6 +45,8 @@ const invalid = (message: string) => new CompatError(400, "invalid_request_error
 /** "auto" (or any name without a slash) lets the router choose; "provider/model" pins one model. */
 export function parseModelSelector(model: unknown): Record<string, unknown> {
   if (typeof model !== "string" || model.length === 0 || model.length > 200) throw invalid("model is required");
+  // The paid tier is only ever used when the request names it: "paid:auto" or "paid:provider/model".
+  if (model.startsWith("paid:")) return { ...parseModelSelector(model.slice(5)), tier: "PAID" };
   const slash = model.indexOf("/");
   if (slash > 0 && slash < model.length - 1) return { providerKey: model.slice(0, slash), modelKey: model.slice(slash + 1) };
   return {};

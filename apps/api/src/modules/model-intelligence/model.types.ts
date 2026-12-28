@@ -6,6 +6,8 @@ export interface ModelRecord {
   key: string;
   displayName: string;
   capabilities: ModelCapability[];
+  inputPricePerMillion?: number | null;
+  outputPricePerMillion?: number | null;
   contextWindow: number;
   maxOutputTokens: number;
   freeTier: boolean;

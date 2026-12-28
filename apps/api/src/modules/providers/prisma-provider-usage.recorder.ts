@@ -21,6 +21,8 @@ export class PrismaProviderUsageRecorder implements GatewayUsageRecorder {
         ...(input.usage?.inputTokens !== undefined ? { inputTokens: input.usage.inputTokens } : {}),
         ...(input.usage?.outputTokens !== undefined ? { outputTokens: input.usage.outputTokens } : {}),
         durationMs: Math.max(0, Math.round(input.durationMs)),
+        tier: input.tier ?? "FREE",
+        cost: input.cost ?? 0,
         ...(input.errorCode ? { errorCode: input.errorCode.slice(0, 100) } : {}),
         metadata: {
           ...(input.routing ? { routing: input.routing } : {}),

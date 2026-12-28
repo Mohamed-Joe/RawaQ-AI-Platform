@@ -1,4 +1,4 @@
-import { EXECUTABLE_MODEL_CAPABILITIES } from "../capabilities/capability";
+import { CapabilitySchema, EXECUTABLE_MODEL_CAPABILITIES } from "../capabilities/capability";
 import { withTenantTransaction } from "../../infrastructure/database/transaction";
 import { toPrismaJson } from "../../infrastructure/database/prisma-json";
 import { AuthorizationService } from "../authorization/authorization.service";
@@ -73,7 +73,18 @@ export class ProviderManagementService {
       customProvidersEnabled: policy.customProvidersEnabled,
       automaticDiscovery: policy.automaticDiscovery,
       automaticRefresh: policy.automaticRefresh,
+      paidModelsEnabled: policy.paidModelsEnabled,
+      paidSpendingAuthorized: policy.paidSpendingAuthorized,
+      monthlyCostLimit: policy.monthlyCostLimit == null ? null : Number(policy.monthlyCostLimit),
+      paidSpentThisMonth: await this.paidSpentThisMonth(actor),
     };
+  }
+
+  private async paidSpentThisMonth(actor: ProviderManagerActor): Promise<number> {
+    const now = new Date();
+    const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const sum = await withTenantTransaction({ tenantId: actor.tenantId, projectId: "" }, (tx) => tx.providerUsage.aggregate({ _sum: { cost: true }, where: { tenantId: actor.tenantId, tier: "PAID", createdAt: { gte: since } } }));
+    return Number(sum._sum.cost ?? 0);
   }
 
   async setPlatformModelPolicy(actor: ProviderManagerActor, raw: unknown) {
@@ -84,12 +95,17 @@ export class ProviderManagementService {
       customProvidersEnabled: z.boolean(),
       automaticDiscovery: z.boolean(),
       automaticRefresh: z.boolean(),
+      // Optional so that saving the free settings never changes the paid ones.
+      paidModelsEnabled: z.boolean().optional(),
+      paidSpendingAuthorized: z.boolean().optional(),
+      monthlyCostLimit: z.number().positive().max(1_000_000).nullable().optional(),
+      paidSpentThisMonth: z.number().optional(),
     }).strict().parse(raw);
     if (input.automaticRefresh && !input.automaticDiscovery) throw new Error("AUTOMATIC_REFRESH_REQUIRES_DISCOVERY");
     const policy = await withTenantTransaction(actor, async (tx) => {
       const updated = await tx.globalModelPolicy.update({
         where: { id: 1 },
-        data: { ...input, updatedByUserId: actor.userId },
+        data: { ...(Object.fromEntries(Object.entries(input).filter(([key, value]) => value !== undefined && key !== "paidSpentThisMonth")) as Prisma.GlobalModelPolicyUncheckedUpdateInput), updatedByUserId: actor.userId },
       });
       await recordAudit(tx, actor, "PLATFORM_MODEL_POLICY_UPDATED", "1", input);
       return updated;
@@ -111,7 +127,7 @@ export class ProviderManagementService {
     if (isLocalProviderEndpoint(input.baseUrl) && !globalPolicy.localModelsEnabled) {
       throw new Error("LOCAL_MODELS_DISABLED");
     }
-    if (isPaidModel(input)) throw new Error("PAID_PROVIDER_NOT_ALLOWED");
+    if (isPaidModel(input) && !globalPolicy.paidModelsEnabled) throw new Error("PAID_PROVIDER_NOT_ALLOWED");
     if (input.authenticationType === "BEARER" && !input.apiKey) {
       throw new Error("PROVIDER_API_KEY_REQUIRED");
     }
@@ -668,6 +684,27 @@ export class ProviderManagementService {
     };
   }
 
+  /** Moves a model to the paid tier with the owner's prices. It stays disabled until enabled explicitly. */
+  async setModelPricing(actor: ProviderManagerActor, providerId: string, modelId: string, raw: unknown) {
+    await this.authorize(actor, "platform.manage");
+    const price = z.number().min(0).max(100_000);
+    const input = z.object({
+      inputPricePerMillion: price, outputPricePerMillion: price,
+      // The facts a model needs before it can be enabled, so pricing is one complete step.
+      contextWindow: z.number().int().positive(), maxOutputTokens: z.number().int().positive(),
+      officialDocumentationUrl: z.string().url().max(2000), privacyApproved: z.literal(true),
+      capabilities: z.array(CapabilitySchema).min(1).default(["TEXT_GENERATION"]),
+    }).strict()
+      .refine((value) => value.inputPricePerMillion + value.outputPricePerMillion > 0, "A paid model needs a price").parse(raw);
+    return withTenantTransaction(actor, async (tx) => {
+      const model = await tx.providerModel.findFirst({ where: { providerId, modelId, provider: { tenantId: actor.tenantId } }, select: { id: true } });
+      if (!model) throw new Error("MODEL_NOT_FOUND_IN_SCOPE");
+      await tx.providerModel.update({ where: { id: model.id }, data: { ...input, capabilities: toPrismaJson(input.capabilities), billingMode: "PAY_PER_TOKEN", freeTierStatus: "PAID", enabled: false, availability: "UNKNOWN" } });
+      await recordAudit(tx, actor, "PROVIDER_MODEL_PRICED", model.id, { providerId, ...input });
+      return { modelId, billingMode: "PAY_PER_TOKEN", enabled: false, ...input };
+    });
+  }
+
   async setModelEnabled(actor: ProviderManagerActor, providerId: string, modelId: string, enabled: boolean) {
     await this.authorize(actor, "provider.activate");
     const model = await withTenantTransaction(actor, (tx) => tx.providerModel.findFirst({
@@ -684,7 +721,12 @@ export class ProviderManagementService {
       if (!latestHealth?.available || Date.now() - latestHealth.checkedAt.getTime() > 5 * 60_000) {
         throw new Error("PROVIDER_HEALTH_CHECK_REQUIRED");
       }
-      const tier = modelTier(model);
+      const price = (value: unknown) => (value == null ? null : Number(value));
+      const tier = modelTier({ ...model, inputPricePerMillion: price(model.inputPricePerMillion), outputPricePerMillion: price(model.outputPricePerMillion) });
+      if (tier === "PAID") {
+        const platform = await withTenantTransaction(actor, (tx) => tx.globalModelPolicy.findUnique({ where: { id: 1 } }));
+        if (!platform?.paidModelsEnabled) throw new Error("PAID_MODELS_DISABLED");
+      }
       const freeVerified = tier === "FREE" &&
         !(model.billingMode === "SELF_HOSTED" && isLocalAggregatorProviderKey(model.provider.key));
       // A limited-free model can be enabled only with a valid quota policy for the gateway to enforce.
@@ -694,7 +736,7 @@ export class ProviderManagementService {
       if (model.billingMode === "FREE_LIMITED" && !isQuotaLimited(model)) {
         throw new Error("MODEL_QUOTA_ENFORCEMENT_UNAVAILABLE");
       }
-      if (!freeVerified) throw new Error("MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
+      if (!freeVerified && tier !== "PAID") throw new Error("MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
       const capabilities = Array.isArray(model.capabilities)
         ? model.capabilities.filter((value): value is string => typeof value === "string")
         : [];

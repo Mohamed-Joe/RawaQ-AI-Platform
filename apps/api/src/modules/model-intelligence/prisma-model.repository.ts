@@ -5,7 +5,7 @@ import { toPrismaJson } from "../../infrastructure/database/prisma-json";
 import type { ModelRecord, ModelRepository } from "./model.types";
 import { isLocalAggregatorProviderKey } from "../providers/provider-ecosystem.schemas";
 import { CAPABILITY_PATTERN } from "../capabilities/capability";
-import { isQuotaLimited, parseQuotaPolicy } from "../providers/model-tier";
+import { isQuotaLimited, modelTier, parseQuotaPolicy } from "../providers/model-tier";
 
 
 export class PrismaModelRepository implements ModelRepository {
@@ -43,6 +43,8 @@ export class PrismaModelRepository implements ModelRepository {
         freeModelsEnabled: policy.freeModelsEnabled === true,
         localModelsEnabled: platform?.localModelsEnabled === true,
         platformFreeModelsEnabled: platform?.freeModelsEnabled === true,
+        // Visibility only; authorization and the limit are enforced at spend time, with a precise error.
+        paidModelsAllowed: platform?.paidModelsEnabled === true,
       };
     });
     return result.models.filter((model) => isModelVisibleUnderPolicy(model, result));
@@ -80,20 +82,22 @@ export class PrismaModelRepository implements ModelRepository {
 }
 
 export function isModelVisibleUnderPolicy(
-  model: Pick<ModelRecord, "billingMode" | "freeTierStatus" | "providerKey">,
+  model: Pick<ModelRecord, "billingMode" | "freeTierStatus" | "providerKey" | "inputPricePerMillion" | "outputPricePerMillion">,
   policy: {
     freeModelsEnabled: boolean;
     localModelsEnabled?: boolean;
     platformFreeModelsEnabled?: boolean;
+    paidModelsAllowed?: boolean;
   },
 ): boolean {
+  if (model.billingMode === "PAY_PER_TOKEN") return policy.paidModelsAllowed === true && modelTier(model) === "PAID";
   if (model.billingMode === "SELF_HOSTED") {
     return !model.providerKey || !isLocalAggregatorProviderKey(model.providerKey)
       ? policy.localModelsEnabled === true
       : false;
   }
   const free = (model.billingMode === "FREE" && model.freeTierStatus === "VERIFIED_FREE") || isQuotaLimited(model);
-  // Paid and unknown models never reach a selector.
+  // Unknown models never reach a selector.
   return free && policy.freeModelsEnabled && policy.platformFreeModelsEnabled === true;
 }
 
@@ -120,6 +124,8 @@ function mapModel(row: Prisma.ProviderModelGetPayload<{
     key: row.modelId,
     displayName: row.displayName,
     capabilities,
+    inputPricePerMillion: row.inputPricePerMillion == null ? null : Number(row.inputPricePerMillion),
+    outputPricePerMillion: row.outputPricePerMillion == null ? null : Number(row.outputPricePerMillion),
     contextWindow: row.contextWindow ?? 0,
     maxOutputTokens: row.maxOutputTokens ?? 0,
     freeTier: row.freeTierStatus === "VERIFIED_FREE" || row.freeTierStatus === "VERIFIED_LIMITED",

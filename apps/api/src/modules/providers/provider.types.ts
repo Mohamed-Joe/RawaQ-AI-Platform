@@ -29,6 +29,8 @@ export interface ProviderModelRecord {
   privacyApproved: boolean;
   billingMode: ProviderRecord["billingMode"];
   freeTierStatus: ProviderRecord["freeTierStatus"];
+  inputPricePerMillion: number | null;
+  outputPricePerMillion: number | null;
   contextWindow: number | null;
   maxOutputTokens: number | null;
 }

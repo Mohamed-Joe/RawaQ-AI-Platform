@@ -97,6 +97,7 @@ export class SmartModelRouterService {
           providerKey,
           modelKey: selection.model.key,
           operation: input.operation,
+          ...(input.selection.tier === "PAID" ? { tier: "PAID" } : {}),
           ...(input.messages ? { messages: input.messages } : {}),
           ...(input.tools?.length ? { tools: input.tools } : {}),
           ...(input.toolChoice ? { toolChoice: input.toolChoice } : {}),
