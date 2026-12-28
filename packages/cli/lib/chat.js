@@ -47,6 +47,7 @@ async function setup(base) {
     if (await remote.localSignIn()) out(c.dim("Signed in automatically as this computer's owner. Creating a key for this terminal..."));
     else { out(`\n${c.bold("First run")}: sign in once with your owner username and password so this terminal can get its own key.\n`); await remote.login([]); }
   }
+  const projects = (await remote.sessionApi("GET", "/api/v1/projects?limit=100")).items ?? [];
   if (projects.length === 0) {
     out(c.dim("No project yet. Creating one called 'Terminal' for your chats (you can rename it in the web console)."));
     projects.push(await remote.sessionApi("POST", "/api/v1/projects", { name: "Terminal", key: "TERMINAL", description: "Created by the rawaq terminal for chat." }));
