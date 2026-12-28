@@ -23,6 +23,21 @@ export interface WorkflowStepExecutor {
   }>;
 }
 
+/** Steps may be listed in any order; each runs after the ones it depends on. Cycles are rejected at definition. */
+function inDependencyOrder<T extends { id: string; dependsOn: string[] }>(steps: T[]): T[] {
+  const byId = new Map(steps.map((step) => [step.id, step]));
+  const ordered: T[] = [];
+  const seen = new Set<string>();
+  const visit = (step: T) => {
+    if (seen.has(step.id)) return;
+    seen.add(step.id);
+    for (const id of step.dependsOn) { const dependency = byId.get(id); if (dependency) visit(dependency); }
+    ordered.push(step);
+  };
+  steps.forEach(visit);
+  return ordered;
+}
+
 export class WorkflowEngineService {
   private readonly inFlight = new Set<string>();
   private readonly activeControllers = new Map<string, AbortController>();
@@ -92,7 +107,7 @@ export class WorkflowEngineService {
         ? state.stepAttempts as Record<string, unknown>
         : {};
 
-      for (const step of workflow.definition.steps) {
+      for (const step of inDependencyOrder(workflow.definition.steps)) {
       if (completed.has(step.id)) continue;
 
       const dependenciesReady = step.dependsOn.every((id) =>

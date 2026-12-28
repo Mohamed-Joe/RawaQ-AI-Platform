@@ -35,6 +35,11 @@ const AgentWorkflowStepConfigSchema = z.object({
     top_p: z.number().gt(0).max(1).optional(),
   }).strict().optional(),
   maxFallbacks: z.number().int().min(0).max(2).optional(),
+  // Needed by an agent that has tools: who it acts as and where its jobs run.
+  roleKey: z.string().min(3).max(64).optional(),
+  deviceId: z.uuid().optional(),
+  workspaceId: z.uuid().optional(),
+  jobTimeoutMs: z.number().int().min(1000).max(300000).optional(),
 }).strict();
 
 export const WorkflowDefinitionSchema = z.object({
