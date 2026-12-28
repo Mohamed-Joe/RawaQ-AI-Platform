@@ -95,7 +95,7 @@ export async function logout() {
   out("Signed out.");
 }
 
-async function api(method, path, body) {
+async function api(method, path, body, timeoutMs = 120000) {
   let session = await loadSession();
   // On this computer the owner never has to type a password for terminal commands.
   if (!session && await localSignIn()) session = await loadSession();
@@ -103,7 +103,7 @@ async function api(method, path, body) {
   const config = await requireConfig();
   if (session.base !== apiUrl(config)) throw new CliError("The saved session belongs to a different API address. Run 'rawaq login'.", 2);
   const response = await fetch(`${session.base}${path}`, {
-    method, signal: AbortSignal.timeout(120000),
+    method, signal: AbortSignal.timeout(timeoutMs),
     headers: { cookie: `${session.session}; rawaq_csrf=${encodeURIComponent(session.csrf)}`, "x-csrf-token": session.csrf, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {})
   });
@@ -261,4 +261,24 @@ export async function plan(args) {
 }
 
 // Used by the interactive terminal session (chat.js).
+/** rawaq verify [provider-key] [--models N] [--json]: live checks of the providers already configured. */
+export async function verify(args) {
+  const flag = args.indexOf("--models");
+  const models = flag >= 0 ? Number(args[flag + 1]) : 3;
+  if (!Number.isInteger(models) || models < 1 || models > 20) throw new CliError("--models takes a number from 1 to 20.", 2);
+  const key = args.find((a, i) => !a.startsWith("-") && !(flag >= 0 && i === flag + 1));
+  const providers = (await api("GET", "/api/v1/providers")).items.filter((p) => !key || p.key === key);
+  if (!providers.length) throw new CliError(key ? `No provider with key '${key}'.` : "No providers are configured yet.", 2);
+  const reports = [];
+  for (const p of providers) {
+    try { reports.push(await api("POST", `/api/v1/providers/${encodeURIComponent(p.id)}/verify`, { models }, 900000)); }
+    catch (error) { reports.push({ key: p.key, status: "FAILED", error: error.message, tested: [] }); }
+  }
+  if (args.includes("--json")) { out(JSON.stringify(reports, null, 2)); return; }
+  for (const r of reports) {
+    out(`${r.key}: ${r.status}${r.host ? ` (${r.host}, ${r.discovered} models, ${r.free} free)` : ""}${r.connection?.errorCode ? ` ${r.connection.errorCode}` : ""}${r.error ? ` ${r.error}` : ""}`);
+    for (const t of r.tested) out(`  ${t.model}: ${t.checks.map((c) => `${c.capability}=${c.status}${c.detail && c.status === "FAILED" ? `(${c.detail})` : ""}`).join(" ")}`);
+  }
+}
+
 export { api as sessionApi, ask as askLine, loadSession };

@@ -163,7 +163,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     USERNAME_INVALID: 400, ROLE_NOT_FOUND: 404, USER_NOT_FOUND: 404, SESSION_NOT_FOUND: 404,
     LAST_PLATFORM_OWNER: 409, SELF_DEACTIVATION_DENIED: 409,
     "Password must contain at least 12 characters": 400,
-    ANONYMOUS_AUTH_LOCAL_ONLY: 400, PROVIDER_API_KEY_REQUIRED: 400, PROVIDER_TYPE_UNSUPPORTED: 400, PAID_MODELS_DISABLED: 403, PAID_SPENDING_NOT_AUTHORIZED: 403, PAID_LIMIT_REQUIRED: 409, PAID_LIMIT_EXCEEDED: 429, PAID_PRICE_REQUIRED: 409, MODEL_NOT_IN_PAID_TIER: 409,
+    ANONYMOUS_AUTH_LOCAL_ONLY: 400, PROVIDER_API_KEY_REQUIRED: 400, PROVIDER_TYPE_UNSUPPORTED: 400, PROJECT_REQUIRED: 409, PAID_MODELS_DISABLED: 403, PAID_SPENDING_NOT_AUTHORIZED: 403, PAID_LIMIT_REQUIRED: 409, PAID_LIMIT_EXCEEDED: 429, PAID_PRICE_REQUIRED: 409, MODEL_NOT_IN_PAID_TIER: 409,
     PROVIDER_API_KEY_INVALID: 400,
     PROVIDER_BLOCKED_BY_FREE_ONLY_POLICY: 409,
     PROVIDER_QUOTA_ENFORCEMENT_UNAVAILABLE: 409,
@@ -829,6 +829,12 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     if (method === "DELETE") { send(response, 200, await githubLink.disconnect(actor), requestId); return; }
   }
   if (path === "/api/v1/integrations/github/repositories" && method === "GET") { send(response, 200, { items: await githubLink.repositories(actor) }, requestId); return; }
+  const verifyMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/verify$/);
+  if (verifyMatch && method === "POST") {
+    const input = z.object({ models: z.number().int().min(1).max(20).default(3) }).strict().parse(await readJson(request));
+    send(response, 200, await providerRuntime.verification.verify(actor, verifyMatch[1]!, input.models), requestId);
+    return;
+  }
   const providerActionMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/(test-connection|enable|disable|rotate-key|revoke-key)$/);
   if (providerActionMatch && method === "POST") {
     const [, providerId, action] = providerActionMatch;

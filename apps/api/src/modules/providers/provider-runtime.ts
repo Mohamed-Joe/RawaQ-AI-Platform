@@ -7,6 +7,7 @@ import { ProviderManagementService } from "./provider-management.service";
 import { PrismaProviderRepository } from "./prisma-provider.repository";
 import { PrismaProviderUsageRecorder } from "./prisma-provider-usage.recorder";
 import { PrismaFreeQuotaGuard } from "./free-quota.guard";
+import { ProviderVerificationService } from "../verification/provider-verification.service";
 import { PrismaPaidSpendGuard } from "../billing/paid-spend.guard";
 import { FreeOnlyProviderPolicy, UnifiedGatewayService } from "./unified-gateway.service";
 
@@ -25,10 +26,12 @@ export function createProviderRuntime() {
     new PrismaPaidSpendGuard(),
   );
   const modelSelection = new ModelSelectionService(new PrismaModelRepository());
+  const management = new ProviderManagementService(undefined, adapters, credentials);
   return {
     gateway,
+    verification: new ProviderVerificationService(management, gateway),
     modelSelection,
     router: new SmartModelRouterService(modelSelection, gateway),
-    management: new ProviderManagementService(undefined, adapters, credentials),
+    management,
   };
 }

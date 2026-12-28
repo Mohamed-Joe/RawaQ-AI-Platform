@@ -40,6 +40,7 @@ const table = {
   plugins: () => remote.plugins(args),
   agents: () => remote.agents(args),
   approvals: () => remote.approvals(args),
+  verify: () => remote.verify(args),
   plan: () => remote.plan(args),
   chat: () => chat(args),
   "chat-key": () => chatKey(args),

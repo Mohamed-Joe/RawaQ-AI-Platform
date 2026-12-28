@@ -46,6 +46,12 @@ export class FreeOnlyProviderPolicy implements ProviderCostPolicy {
   }
 }
 
+/**
+ * Set only by server code, never read from a request. Verification tests a free model before the user enables
+ * it (or the provider) and before its capabilities are known; tier, quota and cost rules still apply.
+ */
+export interface GatewayCallOptions { verification?: boolean }
+
 export class UnifiedGatewayService {
   constructor(
     private readonly providers: ProviderRepository,
@@ -58,21 +64,22 @@ export class UnifiedGatewayService {
   ) {}
 
   /** All admission checks and reservations. The caller owns `release` from here on and must call it exactly once. */
-  private async prepare(raw: unknown, scope: ProviderRequestScope) {
+  private async prepare(raw: unknown, scope: ProviderRequestScope, options: GatewayCallOptions = {}) {
     const input = GatewayRequestSchema.parse(raw);
     if (!scope.tenantId || !scope.projectId) throw new Error("PROVIDER_SCOPE_REQUIRED");
     const started = Date.now();
 
     const provider = await this.providers.findByKey(input.providerKey, scope);
     if (!provider) throw new Error("PROVIDER_NOT_FOUND");
-    if (provider.status !== "ACTIVE") throw new Error("PROVIDER_NOT_ACTIVE");
+    if (provider.status !== "ACTIVE" && !options.verification) throw new Error("PROVIDER_NOT_ACTIVE");
     if (provider.healthStatus !== "AVAILABLE") throw new Error("PROVIDER_HEALTH_CHECK_REQUIRED");
     this.costPolicy.assertAllowed(provider);
     const adapter = this.adapters.get(provider);
     if (!adapter.supports(input.operation)) throw new Error("PROVIDER_OPERATION_UNSUPPORTED");
     const model = await this.providers.findModel(provider.id, input.modelKey, scope);
-    if (!model || !model.enabled) throw new Error("MODEL_NOT_AVAILABLE");
-    if (!model.privacyApproved) throw new Error("MODEL_PRIVACY_NOT_APPROVED");
+    if (options.verification && input.tier !== "FREE") throw new Error("MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
+    if (!model || (!model.enabled && !options.verification)) throw new Error("MODEL_NOT_AVAILABLE");
+    if (!model.privacyApproved && !options.verification) throw new Error("MODEL_PRIVACY_NOT_APPROVED");
     if (provider.key === "freellmapi" && /^(?:auto(?::|$)|fusion$)/i.test(input.modelKey)) {
       throw new Error("AGGREGATOR_VIRTUAL_ROUTE_REQUIRES_UPSTREAM_POLICY");
     }
@@ -90,13 +97,13 @@ export class UnifiedGatewayService {
       AUDIO: ["AUDIO", "AUDIO_INPUT", "AUDIO_OUTPUT", "SPEECH_TO_TEXT", "TEXT_TO_SPEECH"],
     };
     const acceptedCapabilities = requiredCapability[input.operation] ?? [];
-    if (!acceptedCapabilities.some((capability) => model.capabilities.includes(capability))) {
+    if (!options.verification && !acceptedCapabilities.some((capability) => model.capabilities.includes(capability))) {
       throw new Error("MODEL_CAPABILITY_MISMATCH");
     }
     // Tool use needs a model verified for it; the check never relies on the model "probably" supporting tools.
     const usesTools = Boolean(input.tools?.length) ||
       Boolean(input.messages?.some((message) => message.toolCalls?.length || message.toolCallId));
-    if (usesTools && !model.capabilities.includes("TOOL_CALLING")) throw new Error("MODEL_CAPABILITY_MISMATCH");
+    if (usesTools && !options.verification && !model.capabilities.includes("TOOL_CALLING")) throw new Error("MODEL_CAPABILITY_MISMATCH");
     const outputLimit = input.parameters.max_tokens ?? input.parameters.max_completion_tokens;
     if (typeof outputLimit === "number" && model.maxOutputTokens !== null && outputLimit > model.maxOutputTokens) {
       throw new Error("MODEL_OUTPUT_LIMIT_EXCEEDED");
@@ -110,7 +117,7 @@ export class UnifiedGatewayService {
 
     // Before a chat model is chosen, prove it answers and is free for this key (cached, so the probe costs one call per window).
     // A probe of a paid model would itself cost money, so paid models are not probed.
-    if (input.operation === "CHAT" && !paid) await this.probeModel({ provider, model, adapter, credential, quotaPolicy, modelKey: input.modelKey }, scope);
+    if (input.operation === "CHAT" && !paid && !options.verification) await this.probeModel({ provider, model, adapter, credential, quotaPolicy, modelKey: input.modelKey }, scope);
 
     const request: ProviderExecutionRequest = {
       model: input.modelKey,
@@ -213,8 +220,8 @@ export class UnifiedGatewayService {
     });
   }
 
-  async execute(raw: unknown, scope: ProviderRequestScope, externalSignal?: AbortSignal): Promise<ProviderExecutionResult> {
-    const prepared = await this.prepare(raw, scope);
+  async execute(raw: unknown, scope: ProviderRequestScope, externalSignal?: AbortSignal, options?: GatewayCallOptions): Promise<ProviderExecutionResult> {
+    const prepared = await this.prepare(raw, scope, options);
     const { input, provider, adapter, request, credential, release, started } = prepared;
     const controller = new AbortController();
     const abortFromCaller = () => controller.abort();
@@ -280,8 +287,8 @@ export class UnifiedGatewayService {
    * router can still fall back before any byte reaches the caller. Usage is recorded and reservations
    * are released when the stream ends, fails or is closed; closing early counts as a cancelled call.
    */
-  async stream(raw: unknown, scope: ProviderRequestScope, externalSignal?: AbortSignal): Promise<AsyncIterable<ProviderStreamEvent> & { close(): Promise<void> }> {
-    const prepared = await this.prepare(raw, scope);
+  async stream(raw: unknown, scope: ProviderRequestScope, externalSignal?: AbortSignal, options?: GatewayCallOptions): Promise<AsyncIterable<ProviderStreamEvent> & { close(): Promise<void> }> {
+    const prepared = await this.prepare(raw, scope, options);
     const { input, provider, adapter, request, credential, release, started } = prepared;
     const controller = new AbortController();
     const abortFromCaller = () => controller.abort();
