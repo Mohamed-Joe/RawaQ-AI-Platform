@@ -479,6 +479,7 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     const csrfToken = readCookie(request, "rawaq_csrf");
     if (csrfToken) setSessionCookies(response, { token: actor.token, tenantId: actor.tenantId, csrfToken, expiresAt: actor.expiresAt });
   }
+  if (!actor.passwordChangeRequired) void providerRuntime.verification.remember(actor);
   if (actor.passwordChangeRequired && !((path === "/api/v1/auth/me" && method === "GET") || (path === "/api/v1/auth/password" && method === "POST") || (path === "/api/v1/auth/logout" && method === "POST"))) {
     throw new Error("PASSWORD_CHANGE_REQUIRED");
   }

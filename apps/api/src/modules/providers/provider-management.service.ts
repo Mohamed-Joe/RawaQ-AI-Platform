@@ -792,6 +792,10 @@ export class ProviderManagementService {
     });
   }
 
+  async assertCanManage(actor: ProviderManagerActor): Promise<void> {
+    await this.authorize(actor, "provider.manage");
+  }
+
   private async authorize(actor: ProviderManagerActor, permission: string) {
     await this.authorization.assertPermission(actor.tenantId, actor.userId, permission);
     if (actor.projectId) {

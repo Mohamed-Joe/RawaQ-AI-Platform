@@ -42,6 +42,17 @@ export class ProviderVerificationService {
 
   constructor(private readonly management: ProviderManagementService, private readonly gateway: UnifiedGatewayService) {}
 
+  /** Any signed-in use after a restart is enough for scheduled re-tests to resume. */
+  async remember(actor: ProviderManagerActor): Promise<void> {
+    if (this.actors.has(actor.tenantId)) return;
+    try {
+      await this.management.assertCanManage(actor);
+      this.actors.set(actor.tenantId, actor);
+    } catch {
+      // Not allowed to manage providers: nothing is scheduled on this person's behalf.
+    }
+  }
+
   /** A model is called for a test only when its free route is already proven by its billing facts. */
   private testable(model: StoredModel): boolean {
     return modelTier({ billingMode: model.billingMode, freeTierStatus: model.freeTierStatus }) === "FREE";

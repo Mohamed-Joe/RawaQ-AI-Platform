@@ -56,7 +56,7 @@ const basePresets = Object.freeze([
     key: "mistral",
     name: "Mistral",
     providerType: "OPENAI_COMPATIBLE",
-    baseUrl: "https://api.mistral.ai/openai/v1",
+    baseUrl: "https://api.mistral.ai/v1",
     documentationUrl: "https://docs.mistral.ai/inference/conversations/chat-completion",
     requiresApiKey: true,
     pricingMode: "UNKNOWN",

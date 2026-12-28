@@ -54,6 +54,8 @@ export async function renderProviderDetail(key) {
       const free = items.filter(isFree), paid = items.filter(isPaid), unknown = items.filter((m) => !isFree(m) && !isPaid(m));
       const group = (title, models) => models.length ? `<details class="pd-dropdown"><summary>${escapeHtml(title)} <b>${models.length}</b></summary><ul class="pd-model-grid">${models.map(row).join("")}</ul></details>` : "";
       list.innerHTML = (group("Free models", free) + group("Pricing not verified", unknown)) || `<p class="pd-empty">No free models found for this key.</p>`;
+      // Listed is not the same as usable: say why nothing here can run yet.
+      if (!free.length && unknown.length) list.insertAdjacentHTML("afterbegin", `<p class="pd-note">The key works and ${unknown.length} models were found, but none is proven free, so none can run.${preset.freeTier?.summary ? ` ${escapeHtml(preset.freeTier.summary)}` : ""}</p>`);
       if (paid.length) list.insertAdjacentHTML("beforeend", `<p class="pd-note">${paid.length} paid models are not part of the free tier. Set their prices under Settings, Paid models.</p>`);
       list.querySelectorAll("[data-enable]").forEach((b) => b.addEventListener("click", async () => { const { openEnableDialog } = await import("../model-enable.js"); openEnableDialog(provider, items.find((m) => m.modelId === b.dataset.enable), () => loadModels(provider, true)); }));
       const shown = [...free, ...unknown];
