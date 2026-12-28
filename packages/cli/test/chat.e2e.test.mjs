@@ -68,6 +68,14 @@ test("first prompt installs, replies through the gateway, and the conversation c
     assert.match(await rawaq("--resume", "-p", "second question"), /reply 2/);
     assert.deepEqual(seen.at(-1).messages.filter((m) => m.role !== "system").map((m) => m.content).slice(-3), ["first question", "reply 1", "second question"]);
 
+    // An agent really executes: activate it, run it from the terminal, and the provider receives its instructions.
+    await assert.rejects(rawaq("agents", "activate", agent.id, agent.currentVersion), /EVALUATION_REQUIRED/);
+    await rawaq("agents", "evaluate", agent.id, agent.currentVersion, "--score", "90", "--case", "clause-review");
+    await rawaq("agents", "activate", agent.id, agent.currentVersion);
+    assert.match(await rawaq("agents", "run", "contract-reviewer", "check this clause"), /reply \d/);
+    assert.deepEqual(seen.at(-1).messages.map((m) => m.content), ["Review contracts.", "check this clause"]);
+    assert.match(await rawaq("agents", "run", "contract-reviewer", "check again"), /reply \d/, "a second run reuses the same workflow");
+
     await rawaq("stop");
     assert.match(await rawaq("--resume", "-p", "third question"), /reply 3/, "history survives a full restart, which -p performs by itself");
   } finally {

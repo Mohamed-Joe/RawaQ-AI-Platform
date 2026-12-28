@@ -1,6 +1,7 @@
 // Terminal access to the governed catalog: skills, roles, plugins, agents, approvals and planning.
 // All calls go to the local API with a user session; nothing here executes agent actions.
 import { createInterface } from "node:readline/promises";
+import { randomUUID } from "node:crypto";
 import { chmod, readFile, rm, writeFile } from "node:fs/promises";
 import { Writable } from "node:stream";
 import { CliError, apiUrl, ensureDirs, paths, requireConfig } from "./core.js";
@@ -95,7 +96,9 @@ export async function logout() {
 }
 
 async function api(method, path, body) {
-  const session = await loadSession();
+  let session = await loadSession();
+  // On this computer the owner never has to type a password for terminal commands.
+  if (!session && await localSignIn()) session = await loadSession();
   if (!session) throw new CliError("Not signed in. Run 'rawaq login'.", 2);
   const config = await requireConfig();
   if (session.base !== apiUrl(config)) throw new CliError("The saved session belongs to a different API address. Run 'rawaq login'.", 2);
@@ -160,6 +163,34 @@ export const skills = catalogCommand("skills");
 export const roles = catalogCommand("roles");
 export const plugins = catalogCommand("plugins");
 
+/** Runs one active agent as a one-step workflow, so the run is recorded, limited and resumable like any other. */
+async function runAgent(ref, task, projectArg) {
+  const agent = (await api("GET", "/api/v1/agents")).items.find((item) => item.id === ref || item.key === ref);
+  if (!agent) throw new CliError(`No agent '${ref}'. See: rawaq agents list`, 2);
+  if (agent.status !== "ACTIVE") throw new CliError(`Agent '${agent.key}' is ${agent.status}. Activate it: rawaq agents activate ${agent.id} ${agent.currentVersion}`, 2);
+  const projectId = projectArg ?? (await api("GET", "/api/v1/projects")).items?.[0]?.id;
+  if (!projectId) throw new CliError("No project yet. Send one message with: rawaq -p \"hello\"", 2);
+  const base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
+  const key = `run-agent-${agent.id}`;
+  let workflow = (await api("GET", `${base}/workflows`)).items.find((item) => item.key === key);
+  if (!workflow) {
+    workflow = await api("POST", `${base}/workflows`, { key, name: `Run ${agent.key}`.slice(0, 160), version: "1.0.0", steps: [{ id: "agent", name: "Agent", type: "AGENT", config: { agentId: agent.id }, timeoutMs: 300000 }] });
+  }
+  if (workflow.status !== "ACTIVE") await api("POST", `${base}/workflows/${workflow.id}/activate`, {});
+  const run = await api("POST", `${base}/workflow-runs`, { workflowId: workflow.id, input: task, idempotencyKey: randomUUID() });
+  const result = findContent(run);
+  if (run.status !== "SUCCEEDED" || result === undefined) throw new CliError(`The run ${run.id} ended as ${run.status}${run.errorCode ? ` (${run.errorCode})` : ""}.`, 3);
+  out(typeof result === "string" ? result : JSON.stringify(result, null, 2));
+}
+
+/** The agent step reports its answer as `content`, wherever the run record nests step output. */
+function findContent(value) {
+  if (!value || typeof value !== "object") return undefined;
+  if ("agentKey" in value && "content" in value) return value.content;
+  for (const child of Object.values(value)) { const found = findContent(child); if (found !== undefined) return found; }
+  return undefined;
+}
+
 export async function agents(args) {
   const [sub = "list", ...rest] = args;
   const { flags, rest: positional } = parseArgs(rest);
@@ -173,13 +204,26 @@ export async function agents(args) {
         roles: String(flags.role).split(",").filter(Boolean), capabilities: String(flags.capability && flags.capability !== true ? flags.capability : "REASONING").split(",").filter(Boolean), allowedTools: flags.tool && flags.tool !== true ? String(flags.tool).split(",").filter(Boolean) : [] };
     }
     const created = await api("POST", "/api/v1/agents", definition);
-    out(`Agent '${created.key}' created as ${created.status}. Roles: ${(definition.roles ?? []).join(", ")}. Activate it: rawaq agents activate ${created.id} ${created.currentVersion}`);
+    out(`Agent '${created.key}' created as ${created.status}. Roles: ${(definition.roles ?? []).join(", ")}. Next: test it, then record the result: rawaq agents evaluate ${created.id} ${created.currentVersion} --score <0..100> --case <name>, then: rawaq agents activate ${created.id} ${created.currentVersion}`);
     return;
+  }
+  if (sub === "evaluate") {
+    const [id, version] = positional;
+    const score = Number(flags.score);
+    if (!id || !version || !Number.isFinite(score) || score < 0 || score > 100 || typeof flags.case !== "string") throw new CliError("Usage: rawaq agents evaluate <id> <version> --score 0..100 --case <what you tested> [--notes TEXT]  (80 or more allows activation)", 2);
+    await api("POST", `/api/v1/agents/${id}/evaluations`, { version, testCaseId: flags.case, score, passed: score >= 80, durationMs: 0, ...(typeof flags.notes === "string" ? { notes: flags.notes } : {}) });
+    out(`Recorded your evaluation: ${score} (${score >= 80 ? "passed" : "not passed"}).`); return;
   }
   if (sub === "activate") {
     const [id, version] = positional;
     if (!id || !version) throw new CliError("Usage: rawaq agents activate <id> <version>", 2);
     out(JSON.stringify(await api("POST", `/api/v1/agents/${id}/activate`, { version }))); return;
+  }
+  if (sub === "run") {
+    const [ref, ...words] = positional;
+    const task = words.join(" ").trim();
+    if (!ref || !task) throw new CliError('Usage: rawaq agents run <id|key> "<task>" [--project <id>]  (free models only)', 2);
+    return runAgent(ref, task, typeof flags.project === "string" ? flags.project : null);
   }
   if (sub === "disable") { if (!positional[0]) throw new CliError("Usage: rawaq agents disable <id>", 2); out(JSON.stringify(await api("POST", `/api/v1/agents/${positional[0]}/disable`, {}))); return; }
   throw new CliError(`Unknown subcommand '${sub}'.`, 2);
