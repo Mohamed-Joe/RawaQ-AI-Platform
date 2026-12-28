@@ -59,6 +59,11 @@ test("first prompt installs, replies through the gateway, and the conversation c
     const [model] = (await remote.sessionApi("GET", `/api/v1/providers/${added.id}/models`)).items;
     await remote.sessionApi("POST", `/api/v1/providers/${added.id}/models/${encodeURIComponent(model.modelId)}/enable`, {});
 
+    // Open contracts: a capability the platform has never heard of is accepted, an unknown connector type is refused.
+    const agent = await remote.sessionApi("POST", "/api/v1/agents", { key: "contract-reviewer", name: "Contract reviewer", description: "", systemInstructions: "Review contracts.", capabilities: ["LEGAL_REVIEW"], roles: ["reviewer"] });
+    assert.ok(agent.id);
+    await assert.rejects(remote.sessionApi("POST", "/api/v1/agents", { key: "bad-capability", name: "Bad", description: "", systemInstructions: "x", capabilities: ["not valid"], roles: ["reviewer"] }), /VALIDATION/);
+    await assert.rejects(remote.sessionApi("POST", "/api/v1/providers", { key: "unknown-type", name: "Unknown", providerType: "CARRIER_PIGEON", baseUrl: "https://example.com/v1", authenticationType: "BEARER", apiKey: "not-a-real-key" }), /PROVIDER_TYPE_UNSUPPORTED/);
     assert.match(await rawaq("-p", "first question"), /reply 1/);
     assert.match(await rawaq("--resume", "-p", "second question"), /reply 2/);
     assert.deepEqual(seen.at(-1).messages.filter((m) => m.role !== "system").map((m) => m.content).slice(-3), ["first question", "reply 1", "second question"]);

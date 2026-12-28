@@ -1,3 +1,4 @@
+import { EXECUTABLE_MODEL_CAPABILITIES } from "../capabilities/capability";
 import { withTenantTransaction } from "../../infrastructure/database/transaction";
 import { toPrismaJson } from "../../infrastructure/database/prisma-json";
 import { AuthorizationService } from "../authorization/authorization.service";
@@ -117,6 +118,7 @@ export class ProviderManagementService {
     if (input.authenticationType === "NONE" && !input.providerType.startsWith("LOCAL_")) {
       throw new Error("ANONYMOUS_AUTH_LOCAL_ONLY");
     }
+    if (!this.adapters.supports(input.providerType)) throw new Error("PROVIDER_TYPE_UNSUPPORTED");
     const secret = input.apiKey ? encryptSecret(input.apiKey) : undefined;
     const { apiKey: _apiKey, metadata, customHeaders, pricingMetadata, privacyMetadata, ...definition } = input;
 
@@ -226,10 +228,11 @@ export class ProviderManagementService {
       });
       if (!existing) throw new Error("PROVIDER_NOT_FOUND");
       const nextProviderType = input.providerType ?? existing.providerType;
+      if (!this.adapters.supports(nextProviderType)) throw new Error("PROVIDER_TYPE_UNSUPPORTED");
       const nextBaseUrl = input.baseUrl ?? existing.baseUrl;
       const localEndpoint = isLocalProviderEndpoint(nextBaseUrl);
-      if (nextProviderType === "LOCAL_OPENAI_COMPATIBLE" && !localEndpoint) throw new Error("LOCAL_PROVIDER_ENDPOINT_REQUIRED");
-      if (localEndpoint && nextProviderType !== "LOCAL_OPENAI_COMPATIBLE") throw new Error("LOCAL_PROVIDER_CONNECTOR_REQUIRED");
+      if (nextProviderType.startsWith("LOCAL_") && !localEndpoint) throw new Error("LOCAL_PROVIDER_ENDPOINT_REQUIRED");
+      if (localEndpoint && !nextProviderType.startsWith("LOCAL_")) throw new Error("LOCAL_PROVIDER_CONNECTOR_REQUIRED");
       if (localEndpoint) {
         const policy = await tx.globalModelPolicy.findUnique({ where: { id: 1 }, select: { localModelsEnabled: true } });
         if (!policy?.localModelsEnabled) throw new Error("LOCAL_MODELS_DISABLED");
@@ -692,13 +695,10 @@ export class ProviderManagementService {
         throw new Error("MODEL_QUOTA_ENFORCEMENT_UNAVAILABLE");
       }
       if (!freeVerified) throw new Error("MODEL_BLOCKED_BY_FREE_ONLY_POLICY");
-      const availableCapabilities = new Set([
-        "TEXT_GENERATION", "REASONING", "CODE_GENERATION", "EMBEDDINGS", "STRUCTURED_OUTPUT", "TOOL_CALLING",
-      ]);
       const capabilities = Array.isArray(model.capabilities)
         ? model.capabilities.filter((value): value is string => typeof value === "string")
         : [];
-      if (capabilities.some((capability) => !availableCapabilities.has(capability))) {
+      if (capabilities.length > 0 && !capabilities.some((capability) => EXECUTABLE_MODEL_CAPABILITIES.has(capability))) {
         throw new Error("MODEL_CAPABILITY_UNSUPPORTED_BY_ADAPTER");
       }
       if (!model.privacyApproved || !model.officialDocumentationUrl ||

@@ -1,4 +1,5 @@
-import type { ModelCapability } from "@prisma/client";
+/** An open identifier; see capabilities/capability.ts. */
+export type ModelCapability = string;
 
 export interface ModelRecord {
   id: string;

@@ -1,19 +1,7 @@
 import { z } from "zod";
+import { CapabilitySchema } from "../capabilities/capability";
 
-export const ModelCapabilitySchema = z.enum([
-  "TEXT_GENERATION",
-  "REASONING",
-  "CODE_GENERATION",
-  "VISION",
-  "IMAGE_GENERATION",
-  "AUDIO_INPUT",
-  "AUDIO_OUTPUT",
-  "VIDEO_INPUT",
-  "EMBEDDINGS",
-  "TOOL_CALLING",
-  "STRUCTURED_OUTPUT",
-  "LONG_CONTEXT",
-]);
+export const ModelCapabilitySchema = CapabilitySchema;
 
 export const ModelDefinitionSchema = z.object({
   key: z.string().min(2).max(120),

@@ -1,25 +1,11 @@
 import { z } from "zod";
+import { CapabilitySchema } from "../capabilities/capability";
 
 export const AgentStatusSchema = z.enum([
   "DRAFT", "ACTIVE", "DISABLED", "DEPRECATED", "ARCHIVED",
 ]);
 
-export const AgentCapabilitySchema = z.enum([
-  "REASONING",
-  "CODING",
-  "RESEARCH",
-  "PLANNING",
-  "WRITING",
-  "ANALYSIS",
-  "DATA_PROCESSING",
-  "TESTING",
-  "DOCUMENTATION",
-  "IMAGE",
-  "AUDIO",
-  "VIDEO",
-  "BROWSER",
-  "TOOL_USE",
-]);
+export const AgentCapabilitySchema = CapabilitySchema;
 
 export const AgentDefinitionSchema = z.object({
   key: z.string().min(2).max(100).regex(/^[a-z0-9._-]+$/),

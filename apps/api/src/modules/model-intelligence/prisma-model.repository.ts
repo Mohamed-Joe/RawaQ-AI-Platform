@@ -1,15 +1,12 @@
-import type { ModelCapability, Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import type { ModelCapability } from "./model.types";
 import { withTenantTransaction } from "../../infrastructure/database/transaction";
 import { toPrismaJson } from "../../infrastructure/database/prisma-json";
 import type { ModelRecord, ModelRepository } from "./model.types";
 import { isLocalAggregatorProviderKey } from "../providers/provider-ecosystem.schemas";
+import { CAPABILITY_PATTERN } from "../capabilities/capability";
 import { isQuotaLimited, parseQuotaPolicy } from "../providers/model-tier";
 
-const capabilitySet = new Set<string>([
-  "TEXT_GENERATION", "REASONING", "CODE_GENERATION", "EMBEDDINGS", "VISION",
-  "IMAGE_GENERATION", "AUDIO", "AUDIO_INPUT", "AUDIO_OUTPUT", "VIDEO_INPUT",
-  "LONG_CONTEXT", "SPEECH_TO_TEXT", "TEXT_TO_SPEECH", "TOOL_CALLING", "STRUCTURED_OUTPUT",
-]);
 
 export class PrismaModelRepository implements ModelRepository {
   async listAvailable(scope: { tenantId: string; projectId: string }): Promise<ModelRecord[]> {
@@ -108,7 +105,7 @@ function mapModel(row: Prisma.ProviderModelGetPayload<{
 }>): ModelRecord {
   const rawCapabilities = Array.isArray(row.capabilities) ? row.capabilities : [];
   const capabilities = rawCapabilities.filter(
-    (item): item is ModelCapability => typeof item === "string" && capabilitySet.has(item),
+    (item): item is ModelCapability => typeof item === "string" && CAPABILITY_PATTERN.test(item),
   );
   const latestHealth = row.provider.healthChecks[0];
   const latestEvaluation = row.evaluations[0];

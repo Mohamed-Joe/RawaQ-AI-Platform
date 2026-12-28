@@ -18,7 +18,8 @@ export const ProviderFreeTierStatusSchema = z.enum([
 const ProviderDefinitionFieldsSchema = z.object({
   key: z.string().min(2).max(100).regex(/^[a-z0-9._-]+$/),
   name: z.string().min(2).max(160),
-  providerType: z.enum(["OPENAI_COMPATIBLE", "LOCAL_OPENAI_COMPATIBLE"]),
+  // Which types exist is decided by the adapter registry, so a new connector needs no schema change.
+  providerType: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
   baseUrl: z.string().url().superRefine((value, context) => {
     let url: URL;
     try {
@@ -53,10 +54,10 @@ const ProviderDefinitionFieldsSchema = z.object({
 
 export const ProviderDefinitionSchema = ProviderDefinitionFieldsSchema.superRefine((definition, context) => {
   const localEndpoint = isLocalProviderEndpoint(definition.baseUrl);
-  if (definition.providerType === "LOCAL_OPENAI_COMPATIBLE" && !localEndpoint) {
+  if (definition.providerType.startsWith("LOCAL_") && !localEndpoint) {
     context.addIssue({ code: "custom", path: ["baseUrl"], message: "Local provider endpoints must use a loopback address" });
   }
-  if (localEndpoint && definition.providerType !== "LOCAL_OPENAI_COMPATIBLE") {
+  if (localEndpoint && !definition.providerType.startsWith("LOCAL_")) {
     context.addIssue({ code: "custom", path: ["baseUrl"], message: "Local endpoints require an explicit local provider connector" });
   }
 });
@@ -75,10 +76,10 @@ export const ProviderUpdateSchema = ProviderDefinitionFieldsSchema
   .strict()
   .superRefine((value, context) => {
     if (!Object.keys(value).length) context.addIssue({ code: "custom", message: "At least one provider field is required" });
-    if (value.providerType === "LOCAL_OPENAI_COMPATIBLE" && value.baseUrl && !isLocalProviderEndpoint(value.baseUrl)) {
+    if (value.providerType?.startsWith("LOCAL_") && value.baseUrl && !isLocalProviderEndpoint(value.baseUrl)) {
       context.addIssue({ code: "custom", path: ["baseUrl"], message: "Local provider endpoints must use a loopback address" });
     }
-    if (value.providerType === "OPENAI_COMPATIBLE" && value.baseUrl && isLocalProviderEndpoint(value.baseUrl)) {
+    if (value.providerType && !value.providerType.startsWith("LOCAL_") && value.baseUrl && isLocalProviderEndpoint(value.baseUrl)) {
       context.addIssue({ code: "custom", path: ["baseUrl"], message: "Local endpoints require an explicit local provider connector" });
     }
   });

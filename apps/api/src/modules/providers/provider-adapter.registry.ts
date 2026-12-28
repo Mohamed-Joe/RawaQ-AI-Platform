@@ -14,7 +14,7 @@ export class ProviderAdapterRegistry {
       {
         authenticationType: provider.authenticationType,
         customHeaders: provider.customHeaders,
-        allowLocal: provider.providerType === "LOCAL_OPENAI_COMPATIBLE",
+        allowLocal: provider.providerType.startsWith("LOCAL_"),
         ...(provider.key === "freellmapi" ? { modelDiscoveryQuery: { execution_status: "ready" } } : {}),
       },
     );
@@ -40,6 +40,10 @@ export class ProviderAdapterRegistry {
     const factory = this.factories.get(provider.providerType);
     if (!factory) throw new Error("PROVIDER_ADAPTER_NOT_FOUND");
     return factory(provider);
+  }
+
+  supports(providerType: string) {
+    return this.factories.has(providerType);
   }
 
   list() {
