@@ -31,6 +31,7 @@ export async function renderProviderDetail(key) {
       <form class="panel pd-form" id="pd-form"><h3>${saved ? "Replace the API key" : "API key"}</h3>
         <input type="password" name="apiKey" autocomplete="off" spellcheck="false" placeholder="Paste your ${escapeHtml(preset.name)} API key" aria-label="${escapeHtml(preset.name)} API key" required/>
         <button class="primary-button" type="submit">Connect</button><p class="pd-msg" id="pd-msg" role="status"></p></form>
+      ${saved ? `<button type="button" class="text-button" id="pd-remove">Remove this provider</button>` : ""}
       <section class="panel pd-models"><div class="pd-models-head"><h3>Models</h3><button class="text-button hidden" id="pd-refresh" type="button">Refresh</button><button class="text-button" id="pd-verify" type="button">Run live test</button></div><div id="pd-verify-result" role="status"></div><div id="pd-model-list"></div></section>
     </div><aside class="pd-col"><section class="panel pd-usage"><h3>Usage per model</h3><div id="pd-usage"></div></section></aside></div>`;
   const msg = section.querySelector("#pd-msg");
@@ -64,6 +65,11 @@ export async function renderProviderDetail(key) {
     } catch (error) { list.innerHTML = `<p class="error-state">${escapeHtml(error.message)}</p>`; }
   };
   await loadModels(saved, ok);
+  section.querySelector("#pd-remove")?.addEventListener("click", async () => {
+    if (!window.confirm(`Remove ${preset.name}? Its stored key is deleted.`)) return;
+    try { await apiRequest(`/api/v1/providers/${encodeURIComponent(saved.id)}`, { method: "DELETE" }); showToast("Provider removed"); section.querySelector("#pd-remove").remove(); await loadModels(saved, false); section.querySelector("#pd-status b").textContent = "Not connected"; }
+    catch (error) { showToast(error.message); }
+  });
   section.querySelector("#pd-allow")?.addEventListener("click", async (e) => {
     try { await apiRequest("/api/v1/platform/model-policies", { method: "PUT", body: { ...policy, customProvidersEnabled: true } }); e.target.closest(".pc-policy").remove(); showToast("Provider connections turned on"); }
     catch (error) { showToast(error.message); }

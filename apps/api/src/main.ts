@@ -862,6 +862,10 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     return;
   }
   const providerUpdateMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)$/);
+  if (providerUpdateMatch && method === "DELETE") {
+    send(response, 200, await providers.remove(actor, providerUpdateMatch[1]!), requestId);
+    return;
+  }
   if (providerUpdateMatch && method === "PATCH") {
     send(response, 200, await providers.update(actor, providerUpdateMatch[1]!, await readJson(request)), requestId);
     return;

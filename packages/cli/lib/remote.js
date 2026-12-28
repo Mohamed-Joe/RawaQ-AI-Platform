@@ -293,13 +293,18 @@ const modelLine = (p, m) => `${p.key}  ${m.modelId}  ${m.enabled ? "enabled" : "
 /** rawaq providers list|show|test|discover|enable|disable. Keys are added in the web console, never on a command line. */
 export async function providers(args) {
   const json = args.includes("--json");
-  const [action = "list", key] = args.filter((a) => a !== "--json");
+  const [action = "list", key] = args.filter((a) => a !== "--json" && a !== "--yes");
   const print = (value, lines) => out(json ? JSON.stringify(value, null, 2) : lines.join("\n"));
   const line = (p) => `${p.key}  ${p.displayName}  ${p.status}  ${p.baseUrl}`;
   if (action === "list") { const items = await providerList(); return print(items, items.length ? items.map(line) : ["No providers are configured yet."]); }
-  if (!["show", "test", "discover", "enable", "disable"].includes(action)) throw new CliError("Usage: rawaq providers list|show|test|discover|enable|disable [provider] [--json]", 2);
+  if (!["show", "test", "discover", "enable", "disable", "remove"].includes(action)) throw new CliError("Usage: rawaq providers list|show|test|discover|enable|disable|remove [provider] [--yes] [--json]", 2);
   const p = await providerByKey(key);
   if (action === "show") { const models = await modelsOf(p); return print({ ...p, models }, [line(p), ...models.map((m) => modelLine(p, m))]); }
+  if (action === "remove") {
+    if (!args.includes("--yes")) throw new CliError(`This deletes the stored key of ${p.key}. Add --yes to confirm.`, 2);
+    const result = await api("DELETE", `/api/v1/providers/${encodeURIComponent(p.id)}`);
+    return print(result, [`${p.key}: removed${result.historyKept ? " (usage history kept)" : ""}`]);
+  }
   if (action === "enable" || action === "disable") {
     // Enabling requires a connection test from the last five minutes.
     if (action === "enable") await api("POST", `/api/v1/providers/${encodeURIComponent(p.id)}/test-connection`, {});

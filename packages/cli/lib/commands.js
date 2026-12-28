@@ -525,7 +525,7 @@ CATALOG (platform running and 'rawaq login' done)
   roles     list | add --file F | enable|disable|remove KEY
   plugins   list | install --file F | enable|disable|remove KEY   (declarative JSON only, installed disabled)
   agents    list | add --key K --name N --role R[,R] --instructions T | activate ID VERSION | disable ID
-  providers list|show|test|discover|enable|disable [provider] [--json]
+  providers list|show|test|discover|enable|disable|remove [provider] [--json]
   models list [provider] | status | show|enable|disable|test|history <provider> <model> [--json]
   verify [provider] [--models N] [--json]   live test of the configured providers (free models only)
   approvals list [--project ID] [--status S] | approve ID | reject ID   (approve needs an interactive terminal)

@@ -164,7 +164,7 @@ export class ProviderVerificationService {
     this.actors.set(actor.tenantId, actor);
     return withTenantTransaction(actor, async (tx) => {
       const providers = await tx.providerConnection.findMany({
-        where: { tenantId: actor.tenantId }, orderBy: { displayName: "asc" },
+        where: { status: { not: "REMOVED" }, tenantId: actor.tenantId }, orderBy: { displayName: "asc" },
         include: { models: { orderBy: { modelId: "asc" }, include: { testResults: { orderBy: { testedAt: "desc" }, take: 20 } } } },
       });
       return providers.map((provider) => {

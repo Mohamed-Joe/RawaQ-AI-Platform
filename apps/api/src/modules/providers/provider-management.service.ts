@@ -185,6 +185,7 @@ export class ProviderManagementService {
     await this.authorize(actor, "provider.manage");
     return withTenantTransaction(actor, (tx) => tx.providerConnection.findMany({
       where: {
+        status: { not: "REMOVED" },
         OR: [
           { tenantId: actor.tenantId, projectId: actor.projectId || null },
           ...(actor.projectId ? [{ tenantId: actor.tenantId, projectId: null }] : []),
@@ -195,11 +196,48 @@ export class ProviderManagementService {
     }));
   }
 
+  /**
+   * The key is always deleted. A provider nothing refers to goes with its models; one with recorded
+   * usage or runs is kept hidden under a freed key. The database decides which: usage rows of other
+   * projects are not visible from here, so they cannot be counted reliably.
+   */
+  async remove(actor: ProviderManagerActor, providerId: string) {
+    await this.authorize(actor, "provider.manage");
+    try {
+      return await this.removeProvider(actor, providerId, false);
+    } catch (error) {
+      if (!/foreign key constraint|P2003/i.test(`${(error as { code?: string }).code} ${(error as Error).message}`)) throw error;
+      return this.removeProvider(actor, providerId, true);
+    }
+  }
+
+  private removeProvider(actor: ProviderManagerActor, providerId: string, keepHistory: boolean) {
+    return withTenantTransaction(actor, async (tx) => {
+      const provider = await tx.providerConnection.findFirst({
+        where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null, status: { not: "REMOVED" } },
+        select: { id: true, key: true, credentialId: true },
+      });
+      if (!provider) throw new Error("PROVIDER_NOT_FOUND");
+      if (keepHistory) {
+        await tx.providerModel.updateMany({ where: { providerId }, data: { enabled: false } });
+        await tx.providerConnection.update({ where: { id: providerId }, data: {
+          key: `${provider.key}.removed.${Date.now()}`, status: "REMOVED", enabled: false,
+          credentialId: null, lastSuccessfulTest: null, lastErrorCode: null,
+        } });
+      } else {
+        await tx.providerConnection.delete({ where: { id: providerId } });
+      }
+      if (provider.credentialId) await tx.providerCredential.deleteMany({ where: { id: provider.credentialId, tenantId: actor.tenantId } });
+      await recordAudit(tx, actor, "PROVIDER_REMOVED", providerId, { key: provider.key, historyKept: keepHistory });
+      return { removed: true, historyKept: keepHistory };
+    });
+  }
+
   async listModels(actor: ProviderManagerActor, providerId: string) {
     await this.authorize(actor, "provider.manage");
     return withTenantTransaction(actor, async (tx) => {
       const provider = await tx.providerConnection.findFirst({
-        where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null },
+        where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null, status: { not: "REMOVED" } },
         select: { id: true },
       });
       if (!provider) throw new Error("PROVIDER_NOT_FOUND");
@@ -239,7 +277,7 @@ export class ProviderManagementService {
     const input = ProviderUpdateSchema.parse(raw);
     return withTenantTransaction(actor, async (tx) => {
       const existing = await tx.providerConnection.findFirst({
-        where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null },
+        where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null, status: { not: "REMOVED" } },
         select: { id: true, providerType: true, baseUrl: true },
       });
       if (!existing) throw new Error("PROVIDER_NOT_FOUND");
@@ -292,6 +330,7 @@ export class ProviderManagementService {
           id: providerId,
           tenantId: actor.tenantId,
           projectId: actor.projectId || null,
+          status: { not: "REMOVED" },
         },
         select: { id: true, key: true, credentialId: true },
       });
@@ -334,7 +373,7 @@ export class ProviderManagementService {
     await this.authorize(actor, "provider.manage");
     return withTenantTransaction(actor, async (tx) => {
       const provider = await tx.providerConnection.findFirst({
-        where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null },
+        where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null, status: { not: "REMOVED" } },
         select: { id: true, key: true, credentialId: true },
       });
       if (!provider) throw new Error("PROVIDER_NOT_FOUND");
@@ -366,7 +405,7 @@ export class ProviderManagementService {
     await this.authorize(actor, "provider.manage");
     const input = ProviderModelDefinitionSchema.parse(raw);
     const provider = await withTenantTransaction(actor, (tx) => tx.providerConnection.findFirst({
-      where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null },
+      where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null, status: { not: "REMOVED" } },
       select: { id: true, key: true, providerType: true },
     }));
     if (!provider) throw new Error("PROVIDER_NOT_FOUND");
@@ -440,7 +479,7 @@ export class ProviderManagementService {
   async setEnabled(actor: ProviderManagerActor, providerId: string, enabled: boolean) {
     await this.authorize(actor, "provider.activate");
     const provider = await withTenantTransaction(actor, (tx) => tx.providerConnection.findFirst({
-      where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null },
+      where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null, status: { not: "REMOVED" } },
       include: { healthChecks: { orderBy: { checkedAt: "desc" }, take: 1 } },
     }));
     if (!provider) throw new Error("PROVIDER_NOT_FOUND");
@@ -467,7 +506,7 @@ export class ProviderManagementService {
   async getFreeLLMAPIUsage(actor: ProviderManagerActor, providerId: string) {
     await this.authorize(actor, "provider.manage");
     const provider = await withTenantTransaction(actor, (tx) => tx.providerConnection.findFirst({
-      where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null },
+      where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null, status: { not: "REMOVED" } },
     }));
     if (!provider) throw new Error("PROVIDER_NOT_FOUND");
     if (provider.key !== "freellmapi" || provider.providerType !== "LOCAL_OPENAI_COMPATIBLE") throw new Error("PROVIDER_USAGE_UNSUPPORTED");
@@ -543,7 +582,7 @@ export class ProviderManagementService {
   async testConnection(actor: ProviderManagerActor, providerId: string) {
     await this.authorize(actor, "provider.manage");
     const provider = await withTenantTransaction(actor, (tx) => tx.providerConnection.findFirst({
-      where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null },
+      where: { id: providerId, tenantId: actor.tenantId, projectId: actor.projectId || null, status: { not: "REMOVED" } },
     }));
     if (!provider) throw new Error("PROVIDER_NOT_FOUND");
     const record: ProviderRecord = {
