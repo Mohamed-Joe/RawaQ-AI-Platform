@@ -20,6 +20,7 @@ export interface WorkflowRunRecord {
   tenantId: string;
   workflowId: string;
   projectId: string;
+  requestedById: string;
   status: string;
   currentStepId?: string | null;
   state: Record<string, unknown>;

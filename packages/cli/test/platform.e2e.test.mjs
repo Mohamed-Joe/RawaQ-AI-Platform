@@ -75,7 +75,7 @@ test("catalog, agents, workflows, streaming, backup and restore", { timeout: 600
     await api("POST", `${flows}/${flow.id}/activate`, {});
     const runs = `/api/v1/projects/${project.id}/workflow-runs`;
     const started = await api("POST", runs, { workflowId: flow.id, input: "Say done.", idempotencyKey: "platform-run-1" });
-    assert.equal(started.status, "WAITING_APPROVAL", JSON.stringify(started));
+    assert.equal(started.status, "WAITING_FOR_APPROVAL", JSON.stringify(started));
     const run = await api("GET", `${runs}/${started.runId}`);
     assert.equal(run.state.write.content, "Done");
     await api("POST", `/api/v1/projects/${project.id}/workflow-approvals/${run.approvals[0].id}`, { decision: "APPROVED" });

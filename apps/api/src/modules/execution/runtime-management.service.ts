@@ -275,6 +275,19 @@ export class RuntimeManagementService {
     return job;
   }
 
+  /** For the workflow engine only: callers have already been authorized against the run. */
+  async findJobByKey(tenantId: string, projectId: string, idempotencyKey: string) {
+    return withTenantTransaction({ tenantId, projectId }, (tx) => tx.runtimeJob.findFirst({ where: { tenantId, projectId, idempotencyKey }, select: { id: true } }));
+  }
+
+  async cancelJobsByKeyPrefix(tenantId: string, projectId: string, prefix: string) {
+    await withTenantTransaction({ tenantId, projectId }, async (tx) => {
+      const scope = { tenantId, projectId, idempotencyKey: { startsWith: prefix } };
+      await tx.runtimeJob.updateMany({ where: { ...scope, status: "QUEUED" }, data: { status: "CANCELLED", finishedAt: new Date() } });
+      await tx.runtimeJob.updateMany({ where: { ...scope, status: "RUNNING" }, data: { status: "CANCEL_REQUESTED" } });
+    });
+  }
+
   async cancelJob(actor: RuntimeActor, jobId: string) {
     await this.requirePermission(actor, "execution.submit");
     const updated = await withTenantTransaction(actor, async (tx) => {

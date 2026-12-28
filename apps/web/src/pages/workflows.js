@@ -27,7 +27,7 @@ export async function renderWorkflows() {
         try {
           const projectId = encodeURIComponent(select.value);
           const run = await apiRequest(`/api/v1/projects/${projectId}/workflow-runs`, { method: "POST", body: { workflowId: button.dataset.id, input: {}, idempotencyKey: crypto.randomUUID() } });
-          if (run.status === "WAITING_APPROVAL") {
+          if (run.status === "WAITING_FOR_APPROVAL") {
             const pending = await apiRequest(`/api/v1/projects/${projectId}/workflow-runs/${encodeURIComponent(run.runId)}/approvals`);
             const approval = pending.items.find((item) => item.status === "PENDING");
             if (approval) {

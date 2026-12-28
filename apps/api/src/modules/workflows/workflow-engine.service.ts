@@ -3,6 +3,7 @@ import { WorkflowRunRequestSchema } from "./workflow.schemas";
 import type {
   WorkflowActor,
   WorkflowRepository,
+  WorkflowRunRecord,
 } from "./workflow.types";
 
 export interface WorkflowStepExecutor {
@@ -17,10 +18,47 @@ export interface WorkflowStepExecutor {
     state: Record<string, unknown>;
     timeoutMs: number;
     signal: AbortSignal;
+    checkpoint?: unknown;
   }): Promise<{
     output?: unknown;
     waitingApproval?: boolean;
+    /** What the step is waiting on; kept with the run so it survives a restart. */
+    pending?: { agentId?: string; toolCalls: ToolCall[]; checkpoint?: unknown; expiresAt?: string };
   }>;
+  /** Withdraws approvals and queued jobs of a run that will not continue. */
+  abandon?(actor: WorkflowActor, run: WorkflowRunRecord): Promise<void>;
+}
+
+export interface ToolCall { toolCallId: string; approvalId: string; kind: string; input: unknown }
+export interface PendingApproval {
+  status: "AWAITING_APPROVAL";
+  workflowId: string;
+  executionId: string;
+  stepId: string;
+  requestedById: string;
+  waitingSince: string;
+  expiresAt: string;
+  agentId?: string;
+  toolCalls: ToolCall[];
+  checkpoint?: unknown;
+}
+
+export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+const FINISHED = ["SUCCEEDED", "FAILED", "CANCELLED", "REJECTED", "EXPIRED"];
+/** These describe the outcome of a decision or of a tool that ran; running the step again could repeat work. */
+const NEVER_RETRY = /^(WORKFLOW_STEP_TIMEOUT|WORKFLOW_APPROVAL_|WORKFLOW_TOOL_)/;
+
+export function pendingApproval(state: Record<string, unknown>): PendingApproval | undefined {
+  const value = state.pendingApproval;
+  return value && typeof value === "object" ? value as PendingApproval : undefined;
+}
+
+/** The saved model conversation stays on the server. */
+function publicState(state: Record<string, unknown>): Record<string, unknown> {
+  const pending = pendingApproval(state);
+  if (!pending) return state;
+  const { checkpoint: _checkpoint, ...visible } = pending;
+  return { ...state, pendingApproval: visible };
 }
 
 /** Steps may be listed in any order; each runs after the ones it depends on. Cycles are rejected at definition. */
@@ -79,7 +117,9 @@ export class WorkflowEngineService {
     try {
       const existing = await this.repository.findRun(actor.tenantId, runId, projectId);
       if (!existing) throw new Error("WORKFLOW_RUN_NOT_FOUND");
-      if (!["PENDING", "RUNNING", "PAUSED", "WAITING_APPROVAL"].includes(existing.status)) throw new Error("WORKFLOW_RUN_NOT_RESUMABLE");
+      // Asking again for a finished run never runs anything twice.
+      if (existing.status === "SUCCEEDED") return { runId, status: "SUCCEEDED", state: publicState(existing.state) };
+      if (!["PENDING", "RUNNING", "PAUSED", "WAITING_FOR_APPROVAL"].includes(existing.status)) throw new Error("WORKFLOW_RUN_NOT_RESUMABLE");
       const claim = await this.repository.claimRun({ tenantId: actor.tenantId, runId, projectId, workerId, leaseMs: 30_000 });
       if (!claim) throw new Error("WORKFLOW_RUN_ALREADY_CLAIMED");
       const claimedFencingToken = claim.fencingToken;
@@ -102,6 +142,15 @@ export class WorkflowEngineService {
       const run = claim.run;
 
       const state: Record<string, unknown> = { ...run.state };
+      // Work is always done in the name of whoever started the run, not of whoever approved or resumed it.
+      const requester = { tenantId: actor.tenantId, userId: run.requestedById };
+      const waiting = pendingApproval(state);
+      if (waiting && Date.parse(waiting.expiresAt) <= Date.now()) {
+        delete state.pendingApproval;
+        await updateOwnedRun({ status: "EXPIRED", state: { ...state, failure: "WORKFLOW_APPROVAL_EXPIRED" } });
+        await this.executor.abandon?.(requester, run);
+        return { runId, status: "EXPIRED" };
+      }
       const completed = new Set(Array.isArray(state.completedSteps) ? state.completedSteps.filter((item): item is string => typeof item === "string") : []);
       const attemptState = state.stepAttempts && typeof state.stepAttempts === "object" && !Array.isArray(state.stepAttempts)
         ? state.stepAttempts as Record<string, unknown>
@@ -140,7 +189,7 @@ export class WorkflowEngineService {
           state.stepAttempts = attemptState;
           await updateOwnedRun({ status: "RUNNING", currentStepId: step.id, state });
           result = await Promise.race([
-            this.executor.execute({ tenantId: actor.tenantId, runId, stepId: step.id, projectId, requestedById: actor.userId, type: step.type, config: step.config, state, timeoutMs: step.timeoutMs, signal: controller.signal }),
+            this.executor.execute({ tenantId: actor.tenantId, runId, stepId: step.id, projectId, requestedById: run.requestedById, type: step.type, config: step.config, state, timeoutMs: step.timeoutMs, signal: controller.signal, checkpoint: pendingApproval(state)?.stepId === step.id ? pendingApproval(state)!.checkpoint : undefined }),
             new Promise<never>((_resolve, reject) => {
               timeout = setTimeout(() => { controller.abort(); reject(new Error("WORKFLOW_STEP_TIMEOUT")); }, step.timeoutMs);
               timeout.unref?.();
@@ -149,7 +198,7 @@ export class WorkflowEngineService {
           break;
         } catch (error) {
           lastError = error;
-          if (runController.signal.aborted || attempt >= step.retryLimit || (error instanceof Error && error.message === "WORKFLOW_STEP_TIMEOUT")) break;
+          if (runController.signal.aborted || attempt >= step.retryLimit || (error instanceof Error && NEVER_RETRY.test(error.message))) break;
         } finally {
           if (timeout) clearTimeout(timeout);
           runController.signal.removeEventListener("abort", abortFromRun);
@@ -163,19 +212,34 @@ export class WorkflowEngineService {
           throw new Error("WORKFLOW_LEASE_LOST");
         }
         const failure = lastError instanceof Error && /^[A-Z0-9_]+$/.test(lastError.message) ? lastError.message : "WORKFLOW_STEP_FAILED";
+        delete state.pendingApproval;
+        if (failure === "WORKFLOW_APPROVAL_REJECTED") {
+          await updateOwnedRun({ status: "REJECTED", currentStepId: step.id, state: { ...state, failure, ...(lastError instanceof Error && typeof lastError.cause === "string" ? { rejectionReason: lastError.cause } : {}) } });
+          await this.executor.abandon?.(requester, { ...run, state: waiting ? { pendingApproval: waiting } : {} });
+          return { runId, status: "REJECTED" };
+        }
         await updateOwnedRun({ status: "FAILED", currentStepId: step.id, state: { ...state, failure } });
         throw new Error(failure);
       }
 
       if (result.waitingApproval) {
-        await updateOwnedRun({
-          status: "WAITING_APPROVAL",
-          currentStepId: step.id,
-          state,
-        });
-        return { runId, status: "WAITING_APPROVAL", stepId: step.id };
+        const previous = pendingApproval(state);
+        const waitingSince = previous?.stepId === step.id ? previous.waitingSince : new Date().toISOString();
+        const configured = Number(step.config.approvalTimeoutMs);
+        const limit = Number.isSafeInteger(configured) && configured >= 1000 && configured <= APPROVAL_TTL_MS ? configured : APPROVAL_TTL_MS;
+        const deadlines = [Date.parse(waitingSince) + limit, ...(result.pending?.expiresAt ? [Date.parse(result.pending.expiresAt)] : [])];
+        state.pendingApproval = {
+          status: "AWAITING_APPROVAL", workflowId: run.workflowId, executionId: runId, stepId: step.id, requestedById: run.requestedById,
+          waitingSince, expiresAt: new Date(Math.min(...deadlines)).toISOString(),
+          ...(result.pending?.agentId ? { agentId: result.pending.agentId } : {}),
+          toolCalls: result.pending?.toolCalls ?? [],
+          ...(result.pending?.checkpoint ? { checkpoint: result.pending.checkpoint } : {}),
+        } satisfies PendingApproval;
+        await updateOwnedRun({ status: "WAITING_FOR_APPROVAL", currentStepId: step.id, state });
+        return { runId, status: "WAITING_FOR_APPROVAL", stepId: step.id };
       }
 
+      delete state.pendingApproval;
       state[step.id] = result.output;
       completed.add(step.id);
       state.completedSteps = [...completed];
@@ -192,7 +256,7 @@ export class WorkflowEngineService {
       currentStepId: null,
     });
 
-      return { runId, status: "SUCCEEDED", state };
+      return { runId, status: "SUCCEEDED", state: publicState(state) };
     } finally {
       if (heartbeat) clearInterval(heartbeat);
       if (fencingToken !== undefined) {
@@ -220,7 +284,7 @@ export class WorkflowEngineService {
     const run = await this.repository.findRun(actor.tenantId, runId, projectId);
     if (!run) throw new Error("WORKFLOW_RUN_NOT_FOUND");
 
-    if (["SUCCEEDED", "FAILED", "CANCELLED"].includes(run.status)) {
+    if (FINISHED.includes(run.status)) {
       throw new Error("WORKFLOW_RUN_ALREADY_FINISHED");
     }
 
@@ -228,6 +292,7 @@ export class WorkflowEngineService {
       status: "CANCELLED",
     });
     this.activeControllers.get(runId)?.abort();
+    await this.executor.abandon?.({ tenantId: actor.tenantId, userId: run.requestedById }, run);
 
     return { runId, status: "CANCELLED" as const };
   }
@@ -235,6 +300,13 @@ export class WorkflowEngineService {
   async get(actor: WorkflowActor, runId: string, projectId: string) {
     const run = await this.repository.findRun(actor.tenantId, runId, projectId);
     if (!run) throw new Error("WORKFLOW_RUN_NOT_FOUND");
-    return run;
+    const waiting = pendingApproval(run.state);
+    if (run.status === "WAITING_FOR_APPROVAL" && waiting && Date.parse(waiting.expiresAt) <= Date.now()) {
+      // Expiry takes effect the moment anyone looks, including after a restart.
+      await this.resume(actor, runId, projectId).catch(() => undefined);
+      const latest = await this.repository.findRun(actor.tenantId, runId, projectId);
+      if (latest) return { ...latest, state: publicState(latest.state) };
+    }
+    return { ...run, state: publicState(run.state) };
   }
 }

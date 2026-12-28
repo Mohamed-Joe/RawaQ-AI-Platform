@@ -71,9 +71,22 @@ const workflowAgentExecutor = new AgentWorkflowStepExecutor(agentRepository, pro
     if (!runtimeManagementRef) throw new Error("GOVERNANCE_UNAVAILABLE");
     return runtimeManagementRef.getJobResult(actor, jobId);
   },
+  findJobByKey: (actor, projectId, key) => runtimeManagementRef!.findJobByKey(actor.tenantId, projectId, key),
+  cancelRunJobs: (actor, projectId, keyPrefix) => runtimeManagementRef!.cancelJobsByKeyPrefix(actor.tenantId, projectId, keyPrefix),
+  approvalState: (actor, projectId, approvalId) => approvalDecisions.find(actor.tenantId, projectId, approvalId),
 });
 const workflowEngine = new WorkflowEngineService(workflowRepository, new PersistedWorkflowStepExecutor(workflowRepository, workflowAgentExecutor));
 const workflowApprovals = new WorkflowApprovalService(new PrismaWorkflowApprovalRepository(workflowRepository));
+/** Resumes a run after a decision; a failure is reported as the run's outcome, the decision itself stands. */
+async function continueRun(actor: { tenantId: string; userId: string }, runId: string, projectId: string) {
+  try {
+    const { status } = await workflowEngine.resume(actor, runId, projectId);
+    return { runId, status };
+  } catch (error) {
+    const latest = await workflowRepository.findRun(actor.tenantId, runId, projectId);
+    return { runId, status: latest?.status ?? "UNKNOWN", error: error instanceof Error && /^[A-Z0-9_]+$/.test(error.message) ? error.message : "WORKFLOW_STEP_FAILED" };
+  }
+}
 const runtimeManagement = new RuntimeManagementService({ authorize: (c, action, payload, summary) => approvalGate.authorize(c, action, payload, summary) });
 runtimeManagementRef = runtimeManagement;
 const audit = new AuditService();
@@ -239,7 +252,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     IDEMPOTENCY_KEY_SCOPE_MISMATCH: 409, WORKFLOW_DEPENDENCY_CYCLE: 400, WORKFLOW_KEY_IMMUTABLE: 409,
     WORKFLOW_RUN_ALREADY_FINISHED: 409, WORKFLOW_RUN_NOT_RUNNING: 409, WORKFLOW_VERSION_MISSING: 409,
     WORKFLOW_WAIT_LIMIT_INVALID: 400, WORKFLOW_CONDITION_CONFIG_INVALID: 400,
-    WORKFLOW_APPROVAL_REJECTED: 409, WORKFLOW_DEPENDENCY_NOT_COMPLETED: 409,
+    WORKFLOW_APPROVAL_REJECTED: 409, WORKFLOW_TOOL_FAILED: 409, WORKFLOW_TOOL_TIMEOUT: 504, WORKFLOW_DEPENDENCY_NOT_COMPLETED: 409,
     INVALID_EVALUATION_CASE: 400, INVALID_EVALUATION_DURATION: 400, INVALID_EVALUATION_SCORE: 400,
   };
   const status = known[code] ?? known[message] ?? 500;
@@ -766,7 +779,8 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     await requireWorkflowProjectAccess(actor, projectId!, true);
     const input = z.object({ decision: z.enum(["APPROVED", "REJECTED"]), comment: z.string().max(4000).optional() }).strict().parse(await readJson(request));
     const decided = await workflowApprovals.decide(actor.tenantId, projectId!, approvalId!, actor.userId, input.decision, input.comment);
-    send(response, 200, decided, requestId);
+    const run = await workflowRepository.findApproval(actor.tenantId, projectId!, approvalId!);
+    send(response, 200, { ...decided, ...(run && input.decision === "APPROVED" ? { run: await continueRun(actor, run.runId, projectId!) } : {}) }, requestId);
     return;
   }
   if (path === "/api/v1/projects" && method === "GET") {
@@ -960,7 +974,7 @@ async function route(request: IncomingMessage, response: ServerResponse, request
   }
   if (path === "/api/v1/approvals" && method === "GET") {
     await authorization.assertPermission(actor.tenantId, actor.userId, "execution.approve");
-    const query = z.object({ projectId: z.string().regex(/^[a-zA-Z0-9_-]+$/).optional(), status: z.enum(["PENDING", "APPROVED", "REJECTED", "CONSUMED"]).optional() }).strict().parse(Object.fromEntries(new URL(request.url ?? "/", "http://localhost").searchParams));
+    const query = z.object({ projectId: z.string().regex(/^[a-zA-Z0-9_-]+$/).optional(), status: z.enum(["PENDING", "APPROVED", "REJECTED", "CONSUMED", "CANCELLED"]).optional() }).strict().parse(Object.fromEntries(new URL(request.url ?? "/", "http://localhost").searchParams));
     send(response, 200, { items: await approvalDecisions.list(actor.tenantId, query.projectId ?? null, query.status) }, requestId);
     return;
   }
@@ -970,7 +984,12 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     const input = z.object({ decision: z.enum(["APPROVED", "REJECTED"]), comment: z.string().max(1000).optional() }).strict().parse(await readJson(request));
     const result = await approvalDecisions.decide(actor, approvalDecideMatch[1]!, input.decision, input.comment);
     await audit.record({ tenantId: actor.tenantId, actorUserId: actor.userId, action: `ACTION_APPROVAL_${input.decision}`, resourceType: "action_approval", resourceId: result.id });
-    send(response, 200, result, requestId);
+    // Any run paused on this decision continues (or stops) now, as the person who started it.
+    const runs = [];
+    if (result.projectId) {
+      for (const runId of await workflowRepository.findRunsWaitingOn(actor.tenantId, result.projectId, result.id)) runs.push(await continueRun(actor, runId, result.projectId));
+    }
+    send(response, 200, { id: result.id, status: result.status, ...(runs.length ? { runs } : {}) }, requestId);
     return;
   }
   const orchestrateMatch = path.match(/^\/api\/v1\/projects\/([a-zA-Z0-9_-]+)\/(orchestrate|actions\/check)$/);

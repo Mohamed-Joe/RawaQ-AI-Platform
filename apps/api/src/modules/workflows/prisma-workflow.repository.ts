@@ -6,6 +6,9 @@ import { toPrismaJson } from "../../infrastructure/database/prisma-json";
 import type { WorkflowDefinition } from "./workflow.schemas";
 import type { WorkflowRecord, WorkflowRepository, WorkflowRunRecord } from "./workflow.types";
 import type { ApprovalRepository } from "./workflow-approval.service";
+import type { AgentWorkflowStepExecutor } from "./agent-workflow-step.executor";
+
+type AgentStepExecutor = Pick<AgentWorkflowStepExecutor, "execute" | "cancelRunJobs">;
 
 export class PrismaWorkflowRepository implements WorkflowRepository {
   async findWorkflow(tenantId: string, workflowId: string, projectId?: string): Promise<WorkflowRecord | null> {
@@ -97,7 +100,7 @@ export class PrismaWorkflowRepository implements WorkflowRepository {
           tenantId: input.tenantId,
           id: input.runId,
           projectId: input.projectId,
-          status: { in: ["PENDING", "RUNNING", "PAUSED", "WAITING_APPROVAL"] },
+          status: { in: ["PENDING", "RUNNING", "PAUSED", "WAITING_FOR_APPROVAL"] },
           OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lte: now } }],
         },
         data: {
@@ -164,7 +167,7 @@ export class PrismaWorkflowRepository implements WorkflowRepository {
         ...(update.currentStepId !== undefined ? { currentStepId: update.currentStepId } : {}),
         ...(update.state !== undefined ? { state: toPrismaJson(update.state) } : {}),
         ...(update.status === "RUNNING" ? { startedAt: new Date() } : {}),
-        ...(update.status === "SUCCEEDED" || update.status === "FAILED" || update.status === "CANCELLED" ? { completedAt: new Date() } : {}),
+        ...(update.status === "SUCCEEDED" || update.status === "FAILED" || update.status === "CANCELLED" || update.status === "REJECTED" || update.status === "EXPIRED" ? { completedAt: new Date() } : {}),
       };
       const changed = await tx.workflowRun.updateMany({
         where: {
@@ -209,15 +212,39 @@ export class PrismaWorkflowRepository implements WorkflowRepository {
     return withTenantTransaction({ tenantId: input.tenantId, projectId: input.projectId, userId: input.actorId }, async (tx) => {
       const approval = await tx.workflowApproval.findFirst({ where: { tenantId: input.tenantId, id: input.approvalId, status: "PENDING" } });
       if (!approval) throw new Error("APPROVAL_ALREADY_DECIDED");
+      // A cancelled, expired or otherwise finished run can no longer be approved back to life.
+      const run = await tx.workflowRun.findFirst({ where: { tenantId: input.tenantId, projectId: input.projectId, id: approval.runId } });
+      if (!run || run.status !== "WAITING_FOR_APPROVAL") throw new Error("APPROVAL_NOT_PENDING");
+      const state = run.state && typeof run.state === "object" && !Array.isArray(run.state) ? { ...run.state as Record<string, unknown> } : {};
+      const expiresAt = (state.pendingApproval as { expiresAt?: string } | undefined)?.expiresAt;
+      if (expiresAt && Date.parse(expiresAt) <= Date.now()) throw new Error("APPROVAL_NOT_PENDING");
+      const rejected = input.decision === "REJECTED";
+      if (rejected) delete state.pendingApproval;
       const changed = await tx.workflowApproval.updateMany({
         where: { tenantId: input.tenantId, id: input.approvalId, status: "PENDING" },
         data: { status: input.decision, decision: input.decision, decidedById: input.actorId, decidedAt: new Date(), ...(input.comment !== undefined ? { comment: input.comment } : {}) },
       });
       if (changed.count !== 1) throw new Error("APPROVAL_ALREADY_DECIDED");
-      await tx.workflowRun.update({ where: { id: approval.runId }, data: { status: input.decision === "APPROVED" ? "PENDING" : "FAILED", ...(input.decision === "REJECTED" ? { completedAt: new Date() } : {}) } });
+      if (rejected) {
+        await tx.workflowRun.update({ where: { id: approval.runId }, data: { status: "REJECTED", completedAt: new Date(), state: toPrismaJson({ ...state, failure: "WORKFLOW_APPROVAL_REJECTED", ...(input.comment ? { rejectionReason: input.comment } : {}) }) } });
+      }
       await trace(tx, input.tenantId, approval.runId, `APPROVAL_${input.decision}`, { approvalId: approval.id, actorId: input.actorId }, approval.stepId);
       await audit(tx, input.tenantId, input.actorId, `WORKFLOW_APPROVAL_${input.decision}`, input.approvalId, { runId: approval.runId, projectId: input.projectId });
       return { approvalId: approval.id, runId: approval.runId, stepId: approval.stepId, status: input.decision };
+    });
+  }
+
+  /** Runs paused on a tool approval that the user has just decided. */
+  async findRunsWaitingOn(tenantId: string, projectId: string, approvalId: string): Promise<string[]> {
+    const rows = await withTenantTransaction({ tenantId, projectId }, (tx) => tx.workflowRun.findMany({ where: { tenantId, projectId, status: "WAITING_FOR_APPROVAL" }, select: { id: true, state: true } }));
+    return rows.filter((row) => (row.state as { pendingApproval?: { toolCalls?: Array<{ approvalId: string }> } } | null)?.pendingApproval?.toolCalls?.some((call) => call.approvalId === approvalId)).map((row) => row.id);
+  }
+
+  /** Withdraws the still undecided approvals of a run that will not continue. */
+  async cancelApprovals(tenantId: string, projectId: string, runId: string, toolApprovalIds: string[]) {
+    await withTenantTransaction({ tenantId, projectId }, async (tx) => {
+      await tx.workflowApproval.updateMany({ where: { tenantId, runId, status: "PENDING" }, data: { status: "CANCELLED" } });
+      if (toolApprovalIds.length) await tx.actionApproval.updateMany({ where: { tenantId, projectId, id: { in: toolApprovalIds }, status: { in: ["PENDING", "APPROVED"] } }, data: { status: "CANCELLED" } });
     });
   }
 
@@ -252,10 +279,16 @@ export class PrismaWorkflowApprovalRepository implements ApprovalRepository {
 export class PersistedWorkflowStepExecutor {
   constructor(
     private readonly repository: PrismaWorkflowRepository,
-    private readonly agentExecutor?: { execute(input: { tenantId: string; runId: string; stepId: string; projectId: string; config: Record<string, unknown>; state: Record<string, unknown>; signal: AbortSignal }): Promise<{ output?: unknown }> },
+    private readonly agentExecutor?: AgentStepExecutor,
   ) {}
 
-  async execute(input: { tenantId: string; runId: string; stepId: string; projectId: string; requestedById: string; type: string; config: Record<string, unknown>; state: Record<string, unknown>; timeoutMs: number; signal: AbortSignal }) {
+  async abandon(actor: { tenantId: string; userId: string }, run: WorkflowRunRecord) {
+    const pending = (run.state.pendingApproval ?? {}) as { toolCalls?: Array<{ approvalId: string }> };
+    await this.repository.cancelApprovals(run.tenantId, run.projectId, run.id, (pending.toolCalls ?? []).map((call) => call.approvalId));
+    await this.agentExecutor?.cancelRunJobs(actor, run.projectId, run.id);
+  }
+
+  async execute(input: { tenantId: string; runId: string; stepId: string; projectId: string; requestedById: string; type: string; config: Record<string, unknown>; state: Record<string, unknown>; timeoutMs: number; signal: AbortSignal; checkpoint?: unknown }) {
     if (input.type === "AGENT") {
       if (!this.agentExecutor) throw new Error("WORKFLOW_STEP_NOT_CONNECTED");
       return this.agentExecutor.execute(input);
@@ -291,9 +324,9 @@ function abortableDelay(milliseconds: number, signal: AbortSignal): Promise<void
   });
 }
 
-function mapRun(row: { id: string; tenantId: string; workflowId: string; projectId: string; status: string; currentStepId: string | null; state: Prisma.JsonValue }): WorkflowRunRecord {
+function mapRun(row: { id: string; tenantId: string; workflowId: string; projectId: string; requestedById: string; status: string; currentStepId: string | null; state: Prisma.JsonValue }): WorkflowRunRecord {
   const state = row.state && typeof row.state === "object" && !Array.isArray(row.state) ? row.state as Record<string, unknown> : {};
-  return { id: row.id, tenantId: row.tenantId, workflowId: row.workflowId, projectId: row.projectId, status: row.status, currentStepId: row.currentStepId, state };
+  return { id: row.id, tenantId: row.tenantId, workflowId: row.workflowId, projectId: row.projectId, requestedById: row.requestedById, status: row.status, currentStepId: row.currentStepId, state };
 }
 
 async function trace(tx: Prisma.TransactionClient, tenantId: string, runId: string, event: string, metadata: Record<string, unknown>, stepId?: string) {

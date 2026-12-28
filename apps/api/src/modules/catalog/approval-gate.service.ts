@@ -78,6 +78,10 @@ export class PrismaApprovalStore implements ApprovalStore {
 
 /** Human decisions. Only a signed-in user calls this (route-level); agents and API keys have no path to it. */
 export class ApprovalDecisionService {
+  async find(tenantId: string, projectId: string, id: string) {
+    const row = await withTenantTransaction({ tenantId, projectId }, (tx) => tx.actionApproval.findFirst({ where: { tenantId, projectId, id }, select: { status: true, expiresAt: true, decisionComment: true } }));
+    return row ? { status: row.status, expiresAt: row.expiresAt, comment: row.decisionComment } : null;
+  }
   async list(tenantId: string, projectId: string | null, status?: string) {
     return withTenantTransaction({ tenantId }, (tx) => tx.actionApproval.findMany({
       where: { tenantId, ...(projectId ? { projectId } : {}), ...(status ? { status } : {}) },
@@ -92,6 +96,7 @@ export class ApprovalDecisionService {
       data: { status: decision, decidedById: actor.userId, decidedAt: now, decisionComment: comment?.slice(0, 1000) ?? null }
     }));
     if (result.count !== 1) throw new Error("APPROVAL_NOT_PENDING");
-    return { id, status: decision };
+    const row = await withTenantTransaction({ tenantId: actor.tenantId }, (tx) => tx.actionApproval.findFirst({ where: { tenantId: actor.tenantId, id }, select: { projectId: true } }));
+    return { id, status: decision, projectId: row?.projectId ?? null };
   }
 }

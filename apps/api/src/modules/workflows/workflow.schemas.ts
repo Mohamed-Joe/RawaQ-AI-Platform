@@ -7,11 +7,13 @@ export const WorkflowStatusSchema = z.enum([
 export const WorkflowRunStatusSchema = z.enum([
   "PENDING",
   "RUNNING",
-  "WAITING_APPROVAL",
+  "WAITING_FOR_APPROVAL",
   "PAUSED",
   "SUCCEEDED",
   "FAILED",
   "CANCELLED",
+  "REJECTED",
+  "EXPIRED",
 ]);
 
 export const WorkflowStepTypeSchema = z.enum([
@@ -40,6 +42,7 @@ const AgentWorkflowStepConfigSchema = z.object({
   deviceId: z.uuid().optional(),
   workspaceId: z.uuid().optional(),
   jobTimeoutMs: z.number().int().min(1000).max(300000).optional(),
+  approvalTimeoutMs: z.number().int().min(1000).max(86_400_000).optional(),
 }).strict();
 
 export const WorkflowDefinitionSchema = z.object({
