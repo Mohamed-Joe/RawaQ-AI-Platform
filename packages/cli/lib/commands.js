@@ -218,6 +218,8 @@ export async function start(args = []) {
   if (!clientGenerated()) { process.stderr.write("Generating the database client...\n"); generateClient(); }
   if (config.DB_MODE === "embedded") await startEmbedded(config);
   assertSafeApplicationRole(config.DATABASE_URL);
+  // The code may be newer than the database (git pull, package update): apply what is missing before serving.
+  await migrateDeploy(config.DATABASE_URL);
   if (!(await supervisorStatus()).running) await assertPortsFree(config);
   const result = await startSupervisor();
   out(result.alreadyRunning ? "Already running." : "Started.");

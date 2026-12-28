@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,6 +67,19 @@ test("verify runs each capability for real and records only what worked", { time
     const result = (model) => Object.fromEntries(report.tested.find((t) => t.model === model).checks.map((c) => [c.capability, c.status]));
     assert.deepEqual(result("stand-in-good"), { TEXT_GENERATION: "VERIFIED", MULTI_TURN: "VERIFIED", STREAMING: "VERIFIED", STRUCTURED_OUTPUT: "VERIFIED", TOOL_CALLING: "VERIFIED", VISION: "UNVERIFIED" });
     assert.deepEqual(result("stand-in-plain"), { TEXT_GENERATION: "VERIFIED", MULTI_TURN: "FAILED", STREAMING: "VERIFIED", STRUCTURED_OUTPUT: "FAILED", TOOL_CALLING: "FAILED", VISION: "UNVERIFIED" });
+
+    // A database behind the code is brought up to date by a plain restart.
+    const probe = fileURLToPath(new URL("../prisma/migrations/9999_restart_probe", import.meta.url));
+    await mkdir(probe, { recursive: true });
+    await writeFile(join(probe, "migration.sql"), "CREATE TABLE restart_probe (id int);");
+    try { await rawaq("restart"); } finally { await rm(probe, { recursive: true, force: true }); }
+    const { readConfig } = await import("../lib/core.js");
+    const { default: pg } = await import("pg");
+    const db = new pg.Client({ connectionString: (await readConfig()).DATABASE_URL.split("?")[0] });
+    await db.connect();
+    assert.equal((await db.query("SELECT to_regclass('public.restart_probe') AS t")).rows[0].t, "restart_probe");
+    await db.end();
+    assert.equal(await remote.localSignIn(), true);
 
     // The same providers and models from the terminal, as JSON.
     const json = async (...args) => JSON.parse(await rawaq(...args, "--json"));
