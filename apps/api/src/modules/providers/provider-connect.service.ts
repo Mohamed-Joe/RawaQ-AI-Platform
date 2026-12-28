@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { lookup } from "node:dns/promises";
 import { AuthorizationService } from "../authorization/authorization.service";
-import { requestPinnedDestination, resolveSafeProviderDestination } from "./openai-compatible.adapter";
+import { lookupWithRetry, requestPinnedDestination, resolveSafeProviderDestination } from "./openai-compatible.adapter";
 import type { ProviderManagementService, ProviderManagerActor } from "./provider-management.service";
 
 // Account sign-in ("Connect") with PKCE: the user approves at the provider and the resulting key is stored
@@ -21,8 +20,7 @@ const MAX_PENDING = 500;
 
 const postToProvider: TokenPost = async (target, contentType, body) => {
   const url = new URL(target);
-  const addresses = await resolveSafeProviderDestination(
-    url, async (host) => (await lookup(host, { all: true, verbatim: true })).map((entry) => entry.address), false);
+  const addresses = await resolveSafeProviderDestination(url, lookupWithRetry, false);
   return requestPinnedDestination(url, addresses[0]!, "POST", { "content-type": contentType }, body, AbortSignal.timeout(15_000));
 };
 

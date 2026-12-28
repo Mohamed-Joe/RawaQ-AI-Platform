@@ -16,6 +16,18 @@ import type { LookupFunction } from "node:net";
 
 type FetchLike = typeof fetch;
 
+// A resolver that is briefly unreachable (EAI_AGAIN) must not fail a provider on the first try.
+export async function lookupWithRetry(hostname: string): Promise<string[]> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return (await lookup(hostname, { all: true, verbatim: true })).map((entry) => entry.address);
+    } catch (error) {
+      if (attempt >= 4 || (error as NodeJS.ErrnoException).code !== "EAI_AGAIN") throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+    }
+  }
+}
+
 export class OpenAICompatibleAdapter implements ProviderAdapter {
   readonly providerKey: string;
   private readonly operations = new Set(["CHAT", "STRUCTURED", "EMBEDDINGS"]);
@@ -33,8 +45,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       modelDiscoveryQuery?: Record<string, string>;
       timeoutMs?: number;
     } = {},
-    private readonly resolveHost: (hostname: string) => Promise<string[]> = async (hostname) =>
-      (await lookup(hostname, { all: true, verbatim: true })).map((entry) => entry.address),
+    private readonly resolveHost: (hostname: string) => Promise<string[]> = lookupWithRetry,
   ) {
     if (!/^[a-z0-9._-]{2,100}$/.test(providerKey)) {
       throw new Error("PROVIDER_KEY_INVALID");
