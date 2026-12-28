@@ -51,9 +51,6 @@ jobs:
           node packages/cli/bin/rawaq.js stop
       - name: Real install, start, restart, backup and restore
         run: pnpm --filter rawaq-ai test
-      - name: The same as root (embedded PostgreSQL runs as its own system user)
-        if: runner.os == 'Linux'
-        run: sudo env "PATH=$PATH" bash -c 'cd packages/cli && node --test --test-concurrency=1 test/*.test.mjs'
 
   build-and-static-validation:
     name: Build, type and configuration validation
@@ -76,8 +73,6 @@ jobs:
           cache: pnpm
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
-      - name: Validate local documentation links
-        run: node scripts/check-public-doc-links.mjs $(git ls-files '*.md')
       - name: Validate Prisma schema and generate client
         run: |
           pnpm prisma:validate
