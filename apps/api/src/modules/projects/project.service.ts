@@ -12,6 +12,10 @@ import { ProjectEvents } from "./project.events";
 import { AuditService } from "../audit/audit.service";
 import { OutboxService } from "../events/outbox.service";
 
+// The workspace that holds the Terminal's and Desktop app's gateway keys. Those clients belong to
+// the platform, so it is never listed among the user's projects.
+export const CLIENT_WORKSPACE_KEY = "RAWAQ_CLIENTS";
+
 export interface ProjectActor {
   tenantId: string;
   userId: string;
@@ -224,12 +228,13 @@ export class ProjectService {
     return { removed: true };
   }
 
-  async list(actor: ProjectActor, cursor?: string, limit = 20) {
+  async list(actor: ProjectActor, cursor?: string, limit = 20, clientsOnly = false) {
     const safeLimit = Math.min(Math.max(limit, 1), 100);
     return withTenantTransaction({ tenantId: actor.tenantId, userId: actor.userId }, (tx) => tx.projectWorkspace.findMany({
       where: {
         tenantId: actor.tenantId,
         members: { some: { userId: actor.userId } },
+        key: clientsOnly ? CLIENT_WORKSPACE_KEY : { not: CLIENT_WORKSPACE_KEY },
       },
       take: safeLimit,
       ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),

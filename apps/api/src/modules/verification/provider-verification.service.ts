@@ -53,6 +53,33 @@ export class ProviderVerificationService {
     }
   }
 
+  private readonly refreshing = new Map<string, Promise<void>>();
+
+  /**
+   * The gateway trusts a connection test for 5 minutes. Re-test stale providers right before a
+   * request, so any client (terminal, desktop, API) finds a ready model without manual testing.
+   */
+  refreshHealth(tenantId: string, userId: string, maxAgeMs = 4 * 60_000): Promise<void> {
+    let running = this.refreshing.get(tenantId);
+    if (!running) {
+      running = this.testStale(this.actors.get(tenantId) ?? { tenantId, userId, projectId: "" }, maxAgeMs)
+        .catch((error) => { process.stderr.write(`provider refresh failed: ${code(error)}\n`); })
+        .finally(() => this.refreshing.delete(tenantId));
+      this.refreshing.set(tenantId, running);
+    }
+    return running;
+  }
+
+  private async testStale(actor: ProviderManagerActor, maxAgeMs: number): Promise<void> {
+    const providers = await withTenantTransaction(actor, (tx) => tx.providerConnection.findMany({
+      where: { tenantId: actor.tenantId, enabled: true, status: { not: "REMOVED" } },
+      select: { id: true, projectId: true, healthChecks: { orderBy: { checkedAt: "desc" }, take: 1, select: { checkedAt: true } } },
+    }));
+    const stale = providers.filter((item) => Date.now() - (item.healthChecks[0]?.checkedAt.getTime() ?? 0) > maxAgeMs);
+    await Promise.all(stale.map((item) => this.management.testConnection({ ...actor, projectId: item.projectId ?? "" }, item.id)
+      .catch((error) => { process.stderr.write(`provider refresh failed: ${code(error)}\n`); })));
+  }
+
   /** A model is called for a test only when its free route is already proven by its billing facts. */
   private testable(model: StoredModel): boolean {
     return modelTier({ billingMode: model.billingMode, freeTierStatus: model.freeTierStatus }) === "FREE";
@@ -94,6 +121,32 @@ export class ProviderVerificationService {
     }
     if (report.tested.some((entry) => entry.checks.some((check) => check.capability === "TEXT_GENERATION" && check.status === "VERIFIED"))) report.status = "LIVE_VERIFIED";
     return report;
+  }
+
+  private readonly preparing = new Set<string>();
+
+  /**
+   * After a successful connection, switch on and test every free model that was never tested,
+   * so a new key is usable without manual steps. Paid and unproven models are never called.
+   */
+  async prepareNewModels(actor: ProviderManagerActor, providerId: string): Promise<void> {
+    if (this.preparing.has(providerId)) return;
+    this.preparing.add(providerId);
+    try {
+      const { provider, models, scope } = await this.load(actor, providerId);
+      if (!scope) return;
+      for (const model of models.filter((item) => this.testable(item) && !item.lastTestedAt)) {
+        try {
+          await this.management.setModelEnabled(actor, providerId, model.modelId, true);
+          const { limit } = await this.runTest(actor, provider, model, scope);
+          if (limit === "ACCOUNT_DAILY") break;
+        } catch (error) {
+          process.stderr.write(`new model test failed: ${code(error)}\n`);
+        }
+      }
+    } finally {
+      this.preparing.delete(providerId);
+    }
   }
 
   async testModel(actor: ProviderManagerActor, providerId: string, modelId: string) {

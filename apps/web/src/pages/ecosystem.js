@@ -7,7 +7,7 @@ import { S, apiRequest, bindRouteButtons, brandMark, content, escapeHtml } from 
 
 export async function renderEcosystemDirectory(kind) {
   const config = {
-    providers: { title: "Global provider directory", subtitle: "Explore the global AI ecosystem. Directory entries do not imply a configured connection or verified pricing.", items: providerDirectory, search: "Search providers, model platforms, and gateways…", filters: ["all", "cloud", "gateway", "local", "media", "community"] },
+    providers: { title: "Global provider directory", subtitle: "Explore the global AI ecosystem. Directory entries do not imply a configured connection or verified pricing.", items: providerDirectory.filter((e) => !Object.values(e).includes("local")), search: "Search providers, model platforms, and gateways…", filters: ["all", "cloud", "gateway", "media", "community"] },
     connectors: { title: "Connector center", subtitle: "Review connector protocols and adapter availability before connecting external systems.", items: connectorDirectory, search: "Search connector types…", filters: ["all", "API protocol", "Local runtime", "Provider SDK", "Tool protocol", "Events", "Identity", "Observability", "Storage", "Developer tools", "Data"] },
     integrations: { title: "Integration directory", subtitle: "Discover services commonly used alongside the platform. Directory status is not a claim of a working integration.", items: integrationDirectory, search: "Search integrations…", filters: ["all", "Developer workflow", "Collaboration", "Project management", "Knowledge", "Storage", "Data", "Observability", "Automation", "AI tools", "Local AI"] }
   }[kind];

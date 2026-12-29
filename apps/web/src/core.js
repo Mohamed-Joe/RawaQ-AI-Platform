@@ -1,5 +1,5 @@
 // Shared state, copy, helpers, API client and sign-in logic used by every page.
-export function navigate(path) { if (path !== location.pathname) history.pushState(null, "", path); hooks.render(); }
+export function navigate(path) { if (path !== location.pathname + location.search) history.pushState(null, "", path); hooks.render(); }
 export const hooks = { render: () => {}, afterSignIn: async () => {} };
 export const S = {
   theme: localStorage.getItem("rawaq-theme") || "dark",
@@ -37,7 +37,7 @@ import { providerPresets, getProviderPreset } from "./provider-presets.js";
 
 import { providerDirectory, connectorDirectory, integrationDirectory } from "./ecosystem-catalog.js";
 
-export const pages = ["dashboard", "projects", "agents", "provider-directory", "models", "providers", "connectors", "integrations", "routing", "executions", "devices", "workspaces", "workflows", "monitoring", "users", "roles", "sessions", "settings", "profile"];
+export const pages = ["dashboard", "projects", "agents", "provider-directory", "models", "providers", "connectors", "integrations", "mcp", "routing", "executions", "devices", "workspaces", "workflows", "monitoring", "users", "roles", "sessions", "settings", "profile"];
 
 export const providerTypesByKey = new Map();
 
@@ -47,11 +47,11 @@ export const copy = {
   },
 };
 
-Object.assign(copy.en, { providerDirectory: "Provider directory", connectors: "Connectors", integrations: "Integrations" });
+Object.assign(copy.en, { providerDirectory: "Provider directory", connectors: "Connectors", integrations: "Integrations", mcp: "MCP servers" });
 
 export const pageMeta = {
-  profile: ["profileTitle", "◍"],
-  "provider-directory": ["providerDirectory", "◈"], connectors: ["connectors", "⌘"], integrations: ["integrations", "⌬"], dashboard: ["overview", "⌂"], projects: ["projectTitle", "▦"], agents: ["agentTitle", "✳"], models: ["modelTitle", "◈"], providers: ["providerTitle", "⌘"], routing: ["routingTitle", "⤳"], executions: ["executionsTitle", "▷"], devices: ["devices", "⌁"], workspaces: ["workspaces", "▣"], workflows: ["workflowsTitle", "⑂"], monitoring: ["monitoringTitle", "⌁"], users: ["usersTitle", "♙"], roles: ["rolesTitle", "⊞"], sessions: ["sessionsTitle", "◷"], settings: ["settingsTitle", "⚙"]
+  profile: ["profileTitle", "◍"], 
+  "provider-directory": ["providerDirectory", "◈"], connectors: ["connectors", "⌘"], integrations: ["integrations", "⌬"], mcp: ["mcp", "⌘"], dashboard: ["overview", "⌂"], projects: ["projectTitle", "▦"], agents: ["agentTitle", "✳"], models: ["modelTitle", "◈"], providers: ["providerTitle", "⌘"], routing: ["routingTitle", "⤳"], executions: ["executionsTitle", "▷"], devices: ["devices", "⌁"], workspaces: ["workspaces", "▣"], workflows: ["workflowsTitle", "⑂"], monitoring: ["monitoringTitle", "⌁"], users: ["usersTitle", "♙"], roles: ["rolesTitle", "⊞"], sessions: ["sessionsTitle", "◷"], settings: ["settingsTitle", "⚙"]
 };
 
 export const extraCopy = {
@@ -98,9 +98,9 @@ export function applyPreferences() {
 }
 
 export function renderLoginScreen(root) {
-  root.innerHTML = `<main class="login-screen"><img src="/assets/rawaq-ai-logo-${S.theme}.svg" alt="RawaQ AI Platform" /><h1>Local workspace</h1><p>Sign in to manage your providers, keys and models.</p><button class="primary-button" id="login-open" type="button">Sign in</button></main>`;
-  root.querySelector("#login-open").addEventListener("click", () => openAuth("login"));
-  if (!S.loginAutoOpened && !authDialog.open) { S.loginAutoOpened = true; openAuth(S.pendingTicket ? "ticket" : "login"); }
+  // The sign-in card is the page: one button, and it stays open until the owner signs in.
+  root.innerHTML = '<main class="login-screen"></main>';
+  if (!authDialog.open) openAuth(S.pendingTicket ? "ticket" : "login");
 }
 
 export function runtimePageHeader(key, description) {
@@ -130,20 +130,26 @@ export function signOut() {
   void apiRequest("/api/v1/auth/logout", { method: "POST" }).catch(() => {}).finally(() => { S.authState = null; S.sessionVerified = false; S.csrfToken = ""; S.activeProjectId = null; if (location.pathname !== "/") history.replaceState(null, "", "/"); hooks.render(); });
 }
 
+export function deviceName() {
+  const ua = navigator.userAgent;
+  const touch = navigator.maxTouchPoints > 1;
+  return /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) || (/Macintosh/.test(ua) && touch) ? "iPad" : /Android/.test(ua) ? (/Mobile/.test(ua) ? "Android phone" : "Android tablet") : /Windows/.test(ua) ? "Windows computer" : /Macintosh/.test(ua) ? "Mac" : /Linux|X11/.test(ua) ? "Linux computer" : "This device";
+}
+
 export function updateAccountButton() {
   const button = document.querySelector("#auth-button");
   if (!button) return;
   const who = S.authState?.user?.username || S.authState?.user?.email || "";
   button.classList.toggle("is-avatar", Boolean(S.authState));
-  if (S.authState) { button.innerHTML = `<span class="av-letter">${escapeHtml(((displayName() || who).charAt(0) || "U").toUpperCase())}</span><span class="api-status av-status"><i${S.apiHealth ? ' class="online"' : ""}></i><span class="sr-only">${escapeHtml(t(S.apiHealth ? "apiOnline" : "apiOffline"))}</span></span>`; button.setAttribute("aria-label", `${t("account")} · ${who}. ${t("signOut")}`); }
+  if (S.authState) { button.innerHTML = icon("user", 20); button.setAttribute("aria-label", `${t("account")} · ${who}. ${t("signOut")}`); }
   else { button.textContent = t("signIn"); button.setAttribute("aria-label", t("signIn")); }
   button.title = S.authState ? `${who} — ${t("signOut")}` : t("signIn");
   const card = document.querySelector(".user-card");
   if (card) {
     const name = card.querySelector(".user-copy strong"); const note = card.querySelector(".user-copy small"); const avatar = card.querySelector(".user-avatar");
-    if (name) name.textContent = S.authState ? (displayName() || (/^owner-/.test(who) ? "Owner" : who)) : t("guestUser");
+    if (name) name.textContent = deviceName();
     if (note) note.textContent = S.authState ? "Signed in on this computer" : t("localPreview");
-    if (avatar) avatar.textContent = (S.authState ? (displayName() || who).charAt(0) || "U" : "G").toUpperCase();
+    if (avatar) avatar.innerHTML = icon("laptop", 16);
   }
   button.onclick = () => { if (S.authState) document.querySelector("#account-pop")?.classList.toggle("hidden"); else openAuth("login"); };
 }
@@ -151,9 +157,13 @@ export function updateAccountButton() {
 export function openAuth(mode = "login") {
   S.authMode = mode;
   renderAuthDialog();
+  authDialog.oncancel = (event) => { if (!S.authState) event.preventDefault(); };
   authDialog.showModal();
   void ensureCsrf().catch(() => {});
 }
+
+const EYE_OPEN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 5.2A10 10 0 0 1 12 5c6.500 0 10 7 10 7a17 17 0 0 1-3 3.8M6.600 6.600A17 17 0 0 0 2 12s3.500 7 10 7a10 10 0 0 0 4.200-.9"/><path d="M9.900 9.900a3 3 0 0 0 4.200 4.200"/><path d="M3 3l18 18"/></svg>';
 
 export function addPasswordToggles(root) {
   root.querySelectorAll('input[type="password"]').forEach((input) => {
@@ -168,14 +178,14 @@ export function addPasswordToggles(root) {
     button.className = "password-toggle";
     button.setAttribute("aria-label", "Show password");
     button.setAttribute("aria-pressed", "false");
-    button.textContent = "👁";
+    button.innerHTML = EYE_OFF;
     button.addEventListener("click", () => {
       const show = input.type === "password";
       input.type = show ? "text" : "password";
       if (placeholder !== null) input.value = show ? "No password needed: sign-in link" : placeholder;
       button.setAttribute("aria-label", show ? "Hide password" : "Show password");
       button.setAttribute("aria-pressed", String(show));
-      button.textContent = show ? "🙈" : "👁";
+      button.innerHTML = show ? EYE_OPEN : EYE_OFF;
     });
     wrap.appendChild(button);
   });
@@ -186,9 +196,8 @@ export function renderAuthDialog() {
   const fields = ticketMode
     ? `<label>${escapeHtml(t("username"))}<input name="username" readonly value="${escapeHtml(S.pendingTicket.user)}" autocomplete="username" /></label><label>${escapeHtml(t("password"))}<input name="password" type="password" readonly value="••••••••••••••••" aria-label="Password filled in for you" autocomplete="off" /></label><p class="auth-hint">This sign-in link was created on this computer. It works once and expires after one minute.</p>`
     : `<label>${escapeHtml(t("workspaceId"))}<input name="tenantId" required autocomplete="organization" value="${escapeHtml(S.bootstrapTenantId)}" /></label><label>${escapeHtml(t("username"))}<input name="username" required autocomplete="username" /></label><label>${escapeHtml(t("password"))}<input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="current-password" /></label>`;
-  authDialog.innerHTML = `<form method="dialog" class="dialog-close-form"><button class="icon-button" aria-label="${escapeHtml(t("cancel"))}">×</button></form><img class="auth-brand" src="/assets/rawaq-ai-logo-${S.theme}.svg" alt="RawaQ AI Platform" /><h2>${escapeHtml(t("logInTitle"))}</h2><form id="auth-form" class="auth-form">${fields}<p class="auth-error hidden" id="auth-error"></p><button class="primary-button auth-submit" type="submit">${escapeHtml(ticketMode ? t("signIn") : t("continue"))}</button></form><button class="text-button dialog-cancel" id="auth-cancel">${escapeHtml(t("cancel"))}</button>`;
+  authDialog.innerHTML = `<img class="auth-brand" src="/assets/rawaq-ai-logo-${S.theme}.svg" alt="RawaQ AI Platform" /><h2>${escapeHtml(t("logInTitle"))}</h2><form id="auth-form" class="auth-form">${fields}<p class="auth-error hidden" id="auth-error"></p><button class="primary-button auth-submit" type="submit">${escapeHtml(t("signIn"))}</button></form>`;
   authDialog.querySelector("#auth-form").addEventListener("submit", submitAuth);
-  authDialog.querySelector("#auth-cancel").addEventListener("click", () => authDialog.close());
   addPasswordToggles(authDialog);
 }
 
@@ -215,7 +224,7 @@ export async function submitAuth(event) {
     error.textContent = failure.status === 401 ? (S.authMode === "ticket" ? "This sign-in link expired or was already used. Run \"rawaq open\" for a new one." : t("invalidCredentials")) : failure.message;
     error.classList.remove("hidden");
   }
-  finally { if (button.isConnected) { button.disabled = false; button.textContent = t("continue"); } }
+  finally { if (button.isConnected) { button.disabled = false; button.textContent = t("signIn"); } }
 }
 
 export function acceptSession(session) {
@@ -308,9 +317,13 @@ export async function apiRequest(path, options = {}) {
   const method = options.method || "GET";
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && path !== "/api/v1/auth/csrf" && !S.csrfToken) await ensureCsrf();
   const headers = { ...(options.body !== undefined ? { "content-type": "application/json" } : {}), ...(["POST", "PUT", "PATCH", "DELETE"].includes(method) && S.csrfToken ? { "x-csrf-token": S.csrfToken } : {}), ...options.headers };
-  const response = await fetch(`${API_BASE}${path}`, { method, headers, credentials: "include", ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}) });
+  let response;
+  try { response = await fetch(`${API_BASE}${path}`, { method, headers, credentials: "include", ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}) }); }
+  catch { throw Object.assign(new Error("The platform is not reachable. Check that it is running."), { status: 0 }); }
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(body.message || t("requestFailed")); error.status = response.status; throw error; }
+  if (!response.ok) { const raw = body.message || body.error?.message || t("requestFailed");
+    const text = /^[A-Z0-9_]+$/.test(raw) ? raw.charAt(0) + raw.slice(1).toLowerCase().replaceAll("_", " ") + "." : raw;
+    const error = new Error(response.status === 429 ? "Too many requests. Wait a moment and try again." : text); error.status = response.status; throw error; }
   return body;
 }
 
@@ -318,4 +331,4 @@ export function bindRouteButtons() { content.querySelectorAll("[data-route]").fo
 
 export function escapeHtml(value) { return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]); }
 
-export function showToast(message) { toast.textContent = message; toast.classList.add("visible"); clearTimeout(S.toastTimer); S.toastTimer = setTimeout(() => toast.classList.remove("visible"), 2100); }
+export function showToast(message) { toast.textContent = message; toast.classList.add("visible"); clearTimeout(S.toastTimer); S.toastTimer = setTimeout(() => toast.classList.remove("visible"), 4000); }

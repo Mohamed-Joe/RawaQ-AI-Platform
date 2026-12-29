@@ -1,5 +1,5 @@
 // Warns when a free model's limit is almost used up or used up. The backend enforces the limits; this only tells the user.
-import { S, apiRequest, escapeHtml } from "./core.js";
+import { S, apiRequest, escapeHtml, navigate } from "./core.js";
 import { icon } from "./icons.js";
 
 const shown = new Set();
@@ -13,13 +13,23 @@ function popup(items) {
   box.querySelector(".quota-close").addEventListener("click", () => box.remove());
 }
 
+let alerts = [];
+
 function drawBell() {
   const bell = document.querySelector("#notif-toggle"), list = document.querySelector("#notif-list");
   if (!bell || !list) return;
-  const bad = log.filter((i) => i.state === "EXHAUSTED").length;
-  bell.dataset.count = String(log.length); bell.classList.toggle("has", log.length > 0); bell.classList.toggle("bad", bad > 0);
-  bell.setAttribute("aria-label", log.length ? `Notifications, ${log.length}` : "Notifications");
-  list.innerHTML = log.length ? log.map((i) => `<div class="quota-item ${i.state === "EXHAUSTED" ? "bad" : "warn"}"><strong>${i.state === "EXHAUSTED" ? "Free limit reached" : "Free limit almost used"}</strong><span>${escapeHtml(i.provider)} · ${escapeHtml(i.model)}</span><small>${i.used} of ${i.allowed} ${escapeHtml(names[i.limit] || i.limit)} used</small></div>`).join("") : `<p class="pd-empty">No notifications.</p>`;
+  const count = log.length + alerts.length;
+  const bad = log.filter((i) => i.state === "EXHAUSTED").length + alerts.filter((a) => a.bad).length;
+  bell.dataset.count = String(count); bell.classList.toggle("has", count > 0); bell.classList.toggle("bad", bad > 0);
+  bell.setAttribute("aria-label", count ? `Notifications, ${count}` : "Notifications");
+  list.innerHTML = count ? alerts.map((a) => `<a class="quota-item ${a.bad ? "bad" : "warn"}" href="${a.href}" data-notif><strong>${escapeHtml(a.title)}</strong><span>${escapeHtml(a.text)}</span></a>`).join("") + log.map((i) => `<a class="quota-item ${i.state === "EXHAUSTED" ? "bad" : "warn"}" href="/models" data-notif><strong>${i.state === "EXHAUSTED" ? "Free limit reached" : "Free limit almost used"}</strong><span>${escapeHtml(i.provider)} · ${escapeHtml(i.model)}</span><small>${i.used} of ${i.allowed} ${escapeHtml(names[i.limit] || i.limit)} used</small></a>`).join("") : `<p class="pd-empty">No notifications.</p>`;
+}
+
+async function readAlerts() {
+  const next = [];
+  try { for (const p of (await apiRequest("/api/v1/providers")).items) if (p.lastErrorCode) next.push({ bad: true, title: "Provider connection failed", text: `${p.displayName}: ${String(p.lastErrorCode).toLowerCase().replaceAll("_", " ")}`, href: `/providers/${encodeURIComponent(p.key)}` }); } catch { /* not allowed for this account */ }
+  try { const n = (await apiRequest("/api/v1/approvals?status=PENDING")).items.length; if (n) next.push({ bad: false, title: "Approval needed", text: `${n} action${n === 1 ? " is" : "s are"} waiting for your approval`, href: "/workflows" }); } catch { /* not allowed for this account */ }
+  alerts = next;
 }
 
 export function setupBell() {
@@ -28,13 +38,15 @@ export function setupBell() {
   bell.innerHTML = icon("bell", 18) + '<i class="notif-dot"></i>';
   bell.addEventListener("click", (e) => { e.stopPropagation(); const open = pop.classList.toggle("hidden") === false; bell.setAttribute("aria-expanded", String(open)); });
   document.addEventListener("click", (e) => { if (!e.target.closest?.(".notif")) pop.classList.add("hidden"); });
+  pop.addEventListener("click", (e) => { const link = e.target.closest("[data-notif]"); if (!link) return; e.preventDefault(); pop.classList.add("hidden"); navigate(link.getAttribute("href")); });
   drawBell();
 }
 
 export async function checkQuotas() {
   if (!S.authState) return;
+  await readAlerts();
   let data;
-  try { data = await apiRequest("/api/v1/models/warnings"); } catch { return; }
+  try { data = await apiRequest("/api/v1/models/warnings"); } catch { drawBell(); return; }
   const fresh = []; log.length = 0;
   for (const q of data.quotas || []) for (const l of q.limits || []) {
     if (l.state === "OK") continue;

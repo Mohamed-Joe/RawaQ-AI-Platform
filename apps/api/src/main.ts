@@ -3,6 +3,7 @@ import { ProviderConnectService } from "./modules/providers/provider-connect.ser
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z, ZodError } from "zod";
 import { GitHubIntegrationService } from "./modules/integrations/github.service";
+import { AccountLinkService, SERVICE_KEYS, type ServiceKey } from "./modules/integrations/account-link.service";
 import { Prisma } from "@prisma/client";
 import { prisma, disconnectDatabase } from "./infrastructure/database/prisma";
 import { authenticateRequest, readCookie } from "./middleware/authentication.middleware";
@@ -43,6 +44,7 @@ const tasks = new TasksService();
 const providerRuntime = createProviderRuntime();
 const providers = providerRuntime.management;
 const githubLink = new GitHubIntegrationService();
+const accountLinks = new AccountLinkService();
 const providerConnect = new ProviderConnectService(providers);
 const modelRepository = new PrismaModelRepository();
 const modelSelection = providerRuntime.modelSelection;
@@ -240,7 +242,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     PROVIDER_DESTINATION_NOT_ALLOWED: 400, PROVIDER_HEADERS_INVALID: 400, PROVIDER_KEY_INVALID: 400,
     PROVIDER_MESSAGES_REQUIRED: 400, PROVIDER_INPUT_REQUIRED: 400,
     PROVIDER_CREDENTIAL_MISSING: 409, PROVIDER_MODEL_DISCOVERY_UNSUPPORTED: 409,
-    GITHUB_TOKEN_INVALID: 400, GITHUB_NOT_CONNECTED: 409, GITHUB_REQUEST_FAILED: 502,
+    GITHUB_TOKEN_INVALID: 400, GITHUB_NOT_CONNECTED: 409, GITHUB_REQUEST_FAILED: 502, INTEGRATION_TOKEN_INVALID: 400, INTEGRATION_UNREACHABLE: 502,
     PROVIDER_USAGE_UNSUPPORTED: 409, PROVIDER_USAGE_RESPONSE_INVALID: 502,
     PROJECT_PROVIDER_PERMISSION_DENIED: 403, PROVIDER_QUOTA_EXCEEDED: 429,
     // Upstream provider faults are gateway errors, not internal errors.
@@ -377,6 +379,7 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     authorize: async (principal) => {
       await authorization.assertPermission(principal.tenantId, principal.userId, "execution.submit");
       await requireWorkflowProjectAccess({ tenantId: principal.tenantId, userId: principal.userId, projectId: principal.projectId } as never, principal.projectId, true);
+      await providerRuntime.verification.refreshHealth(principal.tenantId, principal.userId);
     },
     execute: (raw, scope) => providerRouter.execute(raw, scope),
     stream: (raw, scope, signal) => providerRouter.stream(raw, scope, signal),
@@ -787,7 +790,7 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     const cursor = url.searchParams.get("cursor") ?? undefined;
     const rawLimit = Number(url.searchParams.get("limit") ?? "20");
     if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100) throw new Error("QUERY_LIMIT_INVALID");
-    send(response, 200, { items: await projects.list(actor, cursor, rawLimit), limit: rawLimit }, requestId);
+    send(response, 200, { items: await projects.list(actor, cursor, rawLimit, url.searchParams.get("scope") === "clients"), limit: rawLimit }, requestId);
     return;
   }
   if (path === "/api/v1/projects" && method === "POST") {
@@ -844,6 +847,14 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     if (method === "DELETE") { send(response, 200, await githubLink.disconnect(actor), requestId); return; }
   }
   if (path === "/api/v1/integrations/github/repositories" && method === "GET") { send(response, 200, { items: await githubLink.repositories(actor) }, requestId); return; }
+  const linkMatch = path.match(/^\/api\/v1\/integrations\/([a-z]+)$/);
+  if (linkMatch && SERVICE_KEYS.includes(linkMatch[1] as ServiceKey)) {
+    const key = linkMatch[1] as ServiceKey;
+    await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage");
+    if (method === "GET") { send(response, 200, await accountLinks.status(actor, key), requestId); return; }
+    if (method === "POST") { const input = z.object({ token: z.string().min(10).max(512) }).strict().parse(await readJson(request)); send(response, 200, await accountLinks.connect(actor, key, input.token), requestId); return; }
+    if (method === "DELETE") { send(response, 200, await accountLinks.disconnect(actor, key), requestId); return; }
+  }
   const verifyMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/verify$/);
   if (verifyMatch && method === "POST") {
     const input = z.object({ models: z.number().int().min(1).max(20).default(3) }).strict().parse(await readJson(request));
@@ -866,7 +877,11 @@ async function route(request: IncomingMessage, response: ServerResponse, request
   const providerActionMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/(test-connection|enable|disable|rotate-key|revoke-key)$/);
   if (providerActionMatch && method === "POST") {
     const [, providerId, action] = providerActionMatch;
-    if (action === "test-connection") send(response, 200, await providers.testConnection(actor, providerId!), requestId);
+    if (action === "test-connection") {
+      const tested = await providers.testConnection(actor, providerId!) as { available?: boolean };
+      if (tested.available) void providerRuntime.verification.prepareNewModels(actor, providerId!).catch((error) => logServerError(error, request, requestId));
+      send(response, 200, tested, requestId);
+    }
     else if (action === "enable") send(response, 200, await providers.setEnabled(actor, providerId!, true), requestId);
     else if (action === "disable") send(response, 200, await providers.setEnabled(actor, providerId!, false), requestId);
     else if (action === "rotate-key") {

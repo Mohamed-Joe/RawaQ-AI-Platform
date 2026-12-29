@@ -1,19 +1,63 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'"><title>RawaQ AI Platform</title><link rel="stylesheet" href="onboarding.css"></head>
-<body><div class="layout">
-<aside id="side"><div class="brand"><img class="mark" src="symbol.svg" alt=""><strong>RawaQ AI <em>Platform</em></strong></div>
-<button id="new" class="primary wide">New chat</button><nav id="list" aria-label="Chats"></nav>
-<div class="side-bottom"><button class="nav" data-view="chat" id="nav-chat">Chat</button><button class="nav" data-view="models" id="nav-models">Models</button><button class="nav" data-view="settings" id="nav-settings">Settings</button></div></aside>
-<section class="pane"><button id="toggle" class="toggle" aria-label="Show or hide the chat list" aria-expanded="true" title="Show or hide the chat list">☰</button>
-<div id="view-chat" class="view"><header><strong id="title">New chat</strong><span class="grow"></span><select id="model" aria-label="Model"><option value="auto">Auto (free models)</option></select></header>
-<main id="log" aria-live="polite"></main>
-<div class="composer"><div id="menu" class="menu hidden" role="listbox"></div><form id="form"><textarea id="input" rows="1" placeholder="Message RawaQ AI Platform. Type / for commands"></textarea><button id="mic" type="button" class="ghost icon" title="Speak your message" aria-label="Speak your message">🎤</button><button id="spk" type="button" class="ghost icon" title="Read replies aloud" aria-label="Read replies aloud">🔊</button><button id="send" class="primary">Send</button><button id="stop" type="button" class="ghost hidden">Stop</button></form></div></div>
-<div id="view-models" class="view hidden"><header><strong>Models</strong><span class="grow"></span><button id="refresh" class="ghost">Refresh</button></header><div class="page"><p class="hint">Free models available to this platform. Pick one to use it in the current chat. "Auto" lets the platform choose.</p><div id="models-list"></div></div></div>
-<div id="view-settings" class="view hidden"><header><strong>Settings</strong></header><div class="page">
-<h3>Chat</h3><label for="set-model">Default model for new chats</label><select id="set-model"><option value="auto">Auto (free models)</option></select>
-<label for="set-system">System instructions (sent at the start of every chat)</label><textarea id="set-system" rows="4" placeholder="For example: answer briefly and in Arabic."></textarea>
-<div class="row"><button id="save-settings" class="primary">Save</button><button id="clear-all" class="ghost">Delete all chats</button></div>
-<h3>Manage everything in the console</h3><p class="hint">This app is for chatting. Everything below is set up in the local web console, which opens in your browser.</p><div id="guides"></div>
-<h3>System</h3><dl id="sysinfo"></dl><div class="row"><button id="open-console" class="ghost">Open the admin console in the browser</button></div>
-<h3>Commands</h3><dl id="cmds"></dl><p class="hint">Chats are saved on this computer only and come back when you reopen the app. Free models only · © 2027 RawaQ AI Platform</p></div></div>
-</section></div><script src="onboarding.js"></script></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<title>RawaQ AI Platform</title><link rel="stylesheet" href="onboarding.css"></head>
+<body><div class="layout" id="layout">
+<aside id="side">
+  <div class="side-top"><img class="brand" src="logo.svg" alt="RawaQ AI Platform"><button class="ib" id="collapse" title="Hide sidebar" aria-label="Hide sidebar" data-i="panel"></button></div>
+  <button class="row-btn" id="new" data-i="edit">New chat</button>
+  <button class="row-btn" id="nav-search" data-i="search">Search chats</button>
+  <div class="side-scroll">
+    <div class="sec"><button class="sec-title" id="nav-projects">Projects</button><button class="ib sm" id="add-project" title="New project" aria-label="New project" data-i="plus"></button></div>
+    <nav id="projects" aria-label="Projects"></nav>
+    <nav id="list" aria-label="Chats"></nav>
+  </div>
+  <button class="row-btn" id="nav-settings" data-i="gear">Settings</button>
+</aside>
+<main class="pane">
+  <header><button class="ib hidden" id="expand" title="Show sidebar" aria-label="Show sidebar" data-i="panel"></button>
+    <button class="model-btn" id="model-top" aria-haspopup="listbox"></button><span class="grow"></span><span class="head-title" id="title"></span></header>
+
+  <section id="view-chat" class="view">
+    <img id="mark" src="symbol.svg" alt="" draggable="false">
+    <div id="log" aria-live="polite"></div>
+    <div class="dock">
+      <div id="menu" class="pop menu hidden" role="listbox"></div>
+      <div id="plus-menu" class="pop hidden" role="menu"></div>
+      <form id="form">
+        <div id="chips"></div>
+        <textarea id="input" rows="1" dir="auto" placeholder="Ask anything"></textarea>
+        <div class="bar">
+          <button type="button" class="ib" id="plus" title="Add files, folders, plugins and more" aria-label="Add" data-i="plus"></button>
+          <button type="button" class="chip-btn" id="model-chip"></button>
+          <span class="grow"></span>
+          <span id="rec-time" class="hidden"></span>
+          <button type="button" class="ib" id="record" title="Record audio" aria-label="Record audio" data-i="wave"></button>
+          <button type="button" class="ib" id="mic" title="Dictate" aria-label="Dictate" data-i="mic"></button>
+          <button class="send" id="send" title="Send" aria-label="Send" data-i="up"></button>
+          <button type="button" class="send hidden" id="stop" title="Stop" aria-label="Stop" data-i="stop"></button>
+        </div>
+      </form>
+      <p class="foot">Write, attach, record or switch models from this box. Free models only.</p>
+    </div>
+  </section>
+
+  <section id="view-search" class="view hidden"><div class="page"><h1>Search chats</h1>
+    <input id="q" type="search" placeholder="Search titles and messages" dir="auto"><div id="results"></div></div></section>
+
+  <section id="view-projects" class="view hidden"><div class="page"><div class="page-head"><h1>Projects</h1><button class="btn primary" id="new-project">New project</button></div>
+    <p class="hint">A project keeps related chats together and adds its own instructions to each of them. It is stored on this computer.</p><div id="project-grid"></div></div></section>
+
+  <section id="view-project" class="view hidden"><div class="page"><div class="page-head"><h1 id="p-name"></h1><button class="btn primary" id="p-new">New chat here</button></div>
+    <label for="p-title">Name</label><input id="p-title" dir="auto"><div id="p-folder"></div><label for="p-inst">Instructions for every chat in this project</label><textarea id="p-inst" rows="4" dir="auto"></textarea>
+    <div class="actions"><button class="btn" id="p-save">Save</button><button class="btn danger" id="p-del">Delete project</button></div><h2>Chats</h2><div id="p-chats"></div></div></section>
+
+  <section id="view-settings" class="view hidden"><div class="settings"><nav id="set-nav" aria-label="Settings sections"></nav><div class="page" id="set-body"></div></div></section>
+</main></div>
+
+<dialog id="picker"><input id="pick-q" type="search" placeholder="Search models"><div id="pick-list" role="listbox"></div></dialog>
+<dialog id="namer"><form method="dialog"><h2>New project</h2><input id="n-name" placeholder="Project name" dir="auto" required maxlength="60"><div class="actions"><button class="btn" value="no" formnovalidate>Cancel</button><button class="btn primary" value="ok">Create</button></div></form></dialog>
+<dialog id="welcome"><form method="dialog"><h2>Welcome to RawaQ AI Platform</h2><p class="hint" id="w-version"></p><p>A free-models assistant on your own computer: chat, files, projects and voice from one box.</p><p><b>Before you start:</b> answers can be wrong, so check the important ones. Text and files you share are sent to the model provider that answers. Never type keys or passwords into the chat.</p><div class="actions"><button class="btn primary">I understand</button></div></form></dialog>
+<input type="file" id="f-media" accept="image/*,video/*,audio/*" multiple hidden>
+<input type="file" id="f-doc" accept=".txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.css,.js,.ts,.jsx,.tsx,.py,.java,.c,.h,.cpp,.cs,.go,.rs,.php,.rb,.sh,.sql,.yaml,.yml,.toml,.log,.docx" multiple hidden>
+<script src="onboarding.js"></script></body></html>

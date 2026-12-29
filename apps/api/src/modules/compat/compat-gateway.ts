@@ -55,9 +55,29 @@ function sendJson(response: ServerResponse, status: number, body: unknown, reque
   response.end(JSON.stringify(body));
 }
 
+// "auto" looks at what was asked: code and long or analytical requests go to the best model,
+// short chat goes to the fastest one. A model or mode named by the caller is never overridden.
+const HEAVY = /```|\b(code|bug|error|function|refactor|debug|analy[sz]e|explain|design|plan|review)\b|كود|برمج|خطأ|اخطاء|حلل|تحليل|اشرح|صمم|خطة|راجع/i;
+
+export function autoSelection(selection: CompatChat["selection"], messages: CompatChat["messages"]) {
+  const asked = selection as Record<string, unknown>;
+  if (asked.modelKey || asked.routeMode) return selection;
+  const last = [...messages].reverse().find((message) => message.role === "user");
+  const text = typeof last?.content === "string" ? last.content : (last?.content ?? []).map((part) => (part.type === "text" ? part.text : "")).join(" ");
+  if (HEAVY.test(text) || text.length > 600) return { ...selection, routeMode: "BEST_QUALITY", preferReasoning: true };
+  return text.length < 80 ? { ...selection, routeMode: "BEST_SPEED" } : selection;
+}
+
+/** A request with a picture only goes to a model verified to see it. */
+function withVision(selection: CompatChat["selection"], messages: CompatChat["messages"]) {
+  if (!messages.some((message) => Array.isArray(message.content))) return selection;
+  const asked = (selection as { capabilities?: unknown }).capabilities;
+  return { ...selection, capabilities: [...(Array.isArray(asked) ? asked : []), "VISION"] };
+}
+
 function routerRequest(chat: CompatChat, requestId: string) {
   return {
-    selection: chat.selection,
+    selection: withVision(autoSelection(chat.selection, chat.messages), chat.messages),
     operation: "CHAT",
     messages: chat.messages,
     ...(chat.tools.length ? { tools: chat.tools } : {}),

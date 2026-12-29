@@ -2,7 +2,7 @@
 import * as commands from "../lib/commands.js";
 import * as remote from "../lib/remote.js";
 import { chat, chatKey, providersCheck } from "../lib/chat.js";
-import { banner } from "../lib/ui.js";
+import { banner, steps } from "../lib/ui.js";
 import { CliError, VERSION } from "../lib/core.js";
 
 const argv = process.argv.slice(2);
@@ -47,7 +47,7 @@ const table = {
   chat: () => chat(args),
   "chat-key": () => chatKey(args),
   "providers-check": () => providersCheck(),
-  about: () => process.stdout.write(banner({ version: VERSION })),
+  about: () => process.stdout.write(banner({ version: VERSION }) + steps("Get started", [["rawaq install", "set up this computer"], ["rawaq start", "open the web console"], ["rawaq", "chat in the terminal"], ["rawaq help", "all commands"]])),
   help: () => process.stdout.write((process.stdout.isTTY ? banner({ version: VERSION, lines: ["Run rawaq in a terminal to chat with the free models", "Setup: rawaq install   ·   all commands below"] }) : "") + commands.HELP),
   "--help": () => process.stdout.write(commands.HELP),
   __supervise: () => commands.runSupervisor(),

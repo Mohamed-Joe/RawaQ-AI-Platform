@@ -7,7 +7,7 @@ import { isLocalProviderEndpoint, ProviderDefinitionSchema, ProviderModelDefinit
 import type { ProviderRecord, ProviderRequestScope } from "./provider.types";
 import { ProviderAdapterRegistry } from "./provider-adapter.registry";
 import { classifyListedPricing, isPaidModel, isQuotaLimited, modelTier, parseQuotaPolicy } from "./model-tier";
-import { readQuotaUsage } from "./free-quota.guard";
+import { readQuotaUsage, sumQuotaUsage } from "./free-quota.guard";
 import { isLocalAggregatorProviderKey, mergeProviderModelMetadata, toLegacyOfferPolicy } from "./provider-ecosystem.schemas";
 import { SecretVaultService } from "../secrets/secret-vault.service";
 import { randomUUID } from "node:crypto";
@@ -548,14 +548,20 @@ export class ProviderManagementService {
       const excludedPaid = models.filter((model) => isPaidModel(model))
         .map((model) => ({ provider: model.provider.displayName, model: model.modelId }));
       const unverified = models.filter((model) => !isPaidModel(model) && modelTier(model) === "BLOCKED").length;
+      const projectIds = (await tx.projectWorkspace.findMany({ where: { tenantId: actor.tenantId }, select: { id: true } })).map((project) => project.id);
       const quotas = [];
       for (const model of models) {
         const policy = model.enabled && isQuotaLimited(model) ? parseQuotaPolicy(model.rateLimits) : null;
         if (!policy) continue;
-        const limits = await readQuotaUsage(tx, { tenantId: actor.tenantId, providerId: model.provider.id, modelRowId: model.id, policy });
+        const target = { tenantId: actor.tenantId, providerId: model.provider.id, modelRowId: model.id, policy };
+        let limits = await readQuotaUsage(tx, target);
+        if (projectIds.length) {
+          const perProject = [];
+          for (const projectId of projectIds) perProject.push(await withTenantTransaction({ ...actor, projectId }, (inner) => readQuotaUsage(inner, target)));
+          limits = sumQuotaUsage(perProject);
+        }
         quotas.push({ provider: model.provider.displayName, model: model.modelId, limits });
       }
-      const projectIds = (await tx.projectWorkspace.findMany({ where: { tenantId: actor.tenantId }, select: { id: true } })).map((project) => project.id);
       const byId = new Map(models.map((model) => [model.id, model]));
       const totals = new Map<string, { provider: string; model: string; requests: number; inputTokens: number; outputTokens: number; lastUsedAt: Date | null }>();
       // Usage rows are isolated per project, so each project is read inside its own scope and the results are added up.

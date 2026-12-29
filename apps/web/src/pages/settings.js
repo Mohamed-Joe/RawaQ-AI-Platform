@@ -18,10 +18,9 @@ export async function renderSettings() {
       <div class="st-row"><span>Appearance</span><div class="seg"><button type="button" data-theme-choice="dark" class="${theme === "dark" ? "on" : ""}">Dark</button><button type="button" data-theme-choice="light" class="${theme === "light" ? "on" : ""}">Light</button></div></div>`),
     card("st-platform", "network", "Platform and connection", `<div id="st-platform-body"><p class="pd-empty">Checking…</p></div><button class="primary-button" id="st-refresh" type="button">${icon("refresh-cw", 16)} Refresh</button>`),
     card("st-providers", "plug-zap", "Providers", `<div id="st-provider-body"><p class="pd-empty">Loading…</p></div><a class="primary-button" href="/providers">Open providers</a>`),
-    card("st-ext", "blocks", "Install skills and plugins", `<p class="st-note">Add a skill from a SKILL.md file, or a plugin from its JSON manifest. Plugins install turned off until you enable them.</p>
+    card("st-ext", "blocks", "Add skills and plugins", `<p class="st-note">Add a skill from a SKILL.md file, or a plugin from its JSON manifest. Plugins install turned off until you enable them.</p>
       <label class="st-file">Skill file (.md)<input type="file" id="st-skill-file" accept=".md,text/markdown,text/plain"/></label>
-      <label class="st-file">Plugin manifest (.json)<input type="file" id="st-plugin-file" accept=".json,application/json"/></label>
-      <p class="st-note">Installing from the terminal or the desktop app is not built yet. Use the files above for now.</p>`),
+      <label class="st-file">Plugin manifest (.json)<input type="file" id="st-plugin-file" accept=".json,application/json"/></label>`),
     card("st-usage", "shield-check", "Usage rules", `<div id="st-usage-body"><p class="pd-empty">Loading…</p></div>`),
     card("st-paid", "shield-check", "Paid models", `<div id="st-paid-body"><p class="pd-empty">Loading…</p></div>`),
   ].join("");

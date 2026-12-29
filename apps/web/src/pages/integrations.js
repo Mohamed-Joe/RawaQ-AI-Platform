@@ -25,25 +25,54 @@ const INFO = {
   "Zapier": ["zapier", "cloud", "Sign in with Zapier (OAuth)", "Automations"],
   "Make": ["make", "cloud", "API token", "Scenarios"],
   "MCP servers": ["modelcontextprotocol", "local", "Depends on the server: none, token or OAuth", "Tools offered by the server"],
-  "Ollama": ["ollama", "local", "None, runs on this computer", "Local models"],
-  "LM Studio": ["lmstudio", "local", "None, runs on this computer", "Local models"],
-  "vLLM": ["vllm", "local", "None, or an API key you set on the server", "Local models"],
 };
+
+// Where each service issues the credential or explains setup; opens outside the console.
+const LINKS = {
+  "GitHub": "https://github.com/settings/personal-access-tokens",
+  "GitLab": "https://gitlab.com/-/user_settings/personal_access_tokens",
+  "Bitbucket": "https://id.atlassian.com/manage-profile/security/api-tokens",
+  "Slack": "https://api.slack.com/apps",
+  "Discord": "https://discord.com/developers/applications",
+  "Microsoft Teams": "https://entra.microsoft.com/",
+  "Jira": "https://id.atlassian.com/manage-profile/security/api-tokens",
+  "Linear": "https://linear.app/settings/api",
+  "Notion": "https://www.notion.so/my-integrations",
+  "Google Drive": "https://console.cloud.google.com/apis/credentials",
+  "Dropbox": "https://www.dropbox.com/developers/apps",
+  "S3-compatible storage": "https://console.aws.amazon.com/iam/",
+  "PostgreSQL": "https://www.postgresql.org/download/",
+  "Redis": "https://redis.io/downloads/",
+  "OpenTelemetry": "https://opentelemetry.io/docs/collector/",
+  "Prometheus": "https://prometheus.io/download/",
+  "Grafana": "https://grafana.com/auth/sign-in",
+  "n8n": "https://docs.n8n.io/api/authentication/",
+  "Zapier": "https://zapier.com/app/login",
+  "Make": "https://www.make.com/en/login",
+  "MCP servers": "https://modelcontextprotocol.io/",
+};
+
+// Services the platform can link with a personal token and verify.
+const LINKABLE = { "GitLab": "gitlab", "Slack": "slack", "Discord": "discord", "Notion": "notion", "Linear": "linear", "Dropbox": "dropbox" };
 
 const mark = (name, file) => file
   ? `<span class="ig-mark"><img src="/assets/integrations/${file}.svg" alt="" width="28" height="28" loading="lazy"/></span>`
   : `<span class="ig-mark ig-initials" title="Official logo not added yet">${escapeHtml(name.slice(0, 2).toUpperCase())}</span>`;
 
 export function render() {
-  const items = integrationDirectory.map((i) => { const [file, scope, auth, reaches] = INFO[i.name] || [null, "cloud", "Not decided", ""]; return { ...i, file, scope, auth, reaches }; });
-  const card = (i) => `<article class="panel ig-card" data-name="${escapeHtml(i.name.toLowerCase())}">${mark(i.name, i.file)}<div class="ig-body"><h3>${escapeHtml(i.name)}</h3><p>${escapeHtml(i.reaches)}</p><dl><dt>Sign-in</dt><dd>${escapeHtml(i.auth)}</dd></dl></div><span class="ig-state ${i.status === "AVAILABLE" ? "ok" : ""}">${i.status === "AVAILABLE" ? "Adapter available" : "Not connectable yet"}</span></article>`;
+  const items = integrationDirectory.filter((i) => i.name in INFO && i.name !== "MCP servers").map((i) => { const [file, scope, auth, reaches] = INFO[i.name] || [null, "cloud", "Not decided", ""]; return { ...i, file, scope, auth, reaches }; }).sort((a, b) => Number(Boolean(LINKABLE[b.name]) || b.name === "GitHub") - Number(Boolean(LINKABLE[a.name]) || a.name === "GitHub"));
+  const card = (i) => { const key = LINKABLE[i.name] ?? (i.name === "GitHub" ? "github" : null); return `<article class="panel ig-card ig2" data-name="${escapeHtml(i.name.toLowerCase())}"><header class="ig2-head">${mark(i.name, i.file)}<div><h3>${escapeHtml(i.name)}</h3><span class="ig-state ${key || i.status === "AVAILABLE" ? "ok" : ""}">${key ? "Can be linked" : i.status === "AVAILABLE" ? "Adapter available" : "Not connectable yet"}</span></div></header><p class="ig2-desc">${escapeHtml(i.reaches)}</p><p class="ig2-auth">${escapeHtml(i.auth)}</p><div class="ig2-actions"><a class="primary-button ig-connect" href="${LINKS[i.name]}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(i.name)}">Website ↗</a>${key ? `<button type="button" class="secondary-button ig-signin" data-signin="${key}" data-title="${escapeHtml(i.name)}">Sign in</button>` : ""}</div></article>`; };
   const group = (scope, title, text) => `<section class="ig-group" data-scope="${scope}"><div class="ig-group-head"><h2>${title}</h2><p>${text}</p></div><div class="ig-grid">${items.filter((i) => i.scope === scope).map(card).join("")}</div></section>`;
   content.innerHTML = `<section class="page-heading"><div><div class="eyebrow">${escapeHtml(t("sections"))}</div><h1>Integrations</h1><p class="lead">Outside services and tools, and how each one signs in. Nothing here is connected until you connect it, and nothing changes in any account unless you ask.</p></div></section>
-    <section class="panel ig-ws"><h2>Workspaces</h2><div class="ig-ws-grid"><div><h3>Local workspace</h3><p>A folder on this computer. Files stay here and are read only from the folder you choose for the project.</p></div><div><h3>Cloud workspace</h3><p>A project that lives in a service such as GitHub. It is read through your account and only with the permissions you grant.</p></div></div><p class="st-note">Only GitHub can be connected, and only for reading. Editing a repository is not built. The sign-in methods below are what each service offers, not a working connection.</p></section>
+    <section class="panel ig-ws"><h2>Workspaces</h2><div class="ig-ws-grid"><div><h3>Local workspace</h3><p>A folder on this computer. Files stay here and are read only from the folder you choose for the project.</p></div><div><h3>Cloud workspace</h3><p>A project that lives in a service such as GitHub. It is read through your account and only with the permissions you grant.</p></div></div><p class="st-note">GitHub, GitLab, Slack, Discord, Notion, Linear and Dropbox link with an access token from your own account. The token is checked with the service and stored encrypted. The other services open their own setup page.</p></section>
     <section class="panel ig-gh" id="ig-gh"><div class="ig-gh-head">${mark("GitHub", "github")}<div><h2>GitHub</h2><p class="st-note" id="gh-status">Checking…</p></div></div><div id="gh-body"></div></section>
     <div class="ig-tools"><input id="ig-search" type="search" placeholder="Search integrations" aria-label="Search integrations"/></div>
     ${group("cloud", "Cloud services", "Reached over the internet with your own account.")}${group("local", "On this computer", "Run locally. Nothing leaves this computer unless you point them at a remote address.")}`;
   void ghPanel();
+  content.querySelectorAll("[data-signin]").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.signin === "github") content.querySelector("#ig-gh").scrollIntoView({ behavior: "smooth", block: "start" });
+    else openLink(b.dataset.signin, b.dataset.title);
+  }));
   const input = content.querySelector("#ig-search");
   input.addEventListener("input", () => {
     const q = input.value.trim().toLowerCase();
@@ -75,4 +104,45 @@ async function ghPanel() {
     const r = await apiRequest("/api/v1/integrations/github/repositories");
     body.querySelector("#gh-repos").innerHTML = r.items.length ? r.items.map((x) => `<li><span><strong>${escapeHtml(x.name)}</strong> <small>${x.private ? "Private" : "Public"}</small><br/><small>${escapeHtml(x.description)}</small></span><a class="text-button" href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer">Open</a></li>`).join("") : "<li>No repositories visible to this token.</li>";
   } catch (err) { body.querySelector("#gh-repos").innerHTML = `<li>${escapeHtml(err.message)}</li>`; }
+}
+
+// Where each linkable service issues the token.
+const TOKEN_FROM = {
+  gitlab: "In GitLab: Preferences, then Access tokens.",
+  slack: "At api.slack.com/apps: create an app, open OAuth & Permissions and copy the Bot User OAuth Token.",
+  discord: "At discord.com/developers/applications: open your app, then Bot, then Reset Token.",
+  notion: "At notion.so/my-integrations: create an integration, copy its secret and share your pages with it.",
+  linear: "In Linear: Settings, Security & access, then Personal API keys.",
+  dropbox: "At dropbox.com/developers/apps: open your app and generate an access token. It expires after a few hours.",
+};
+
+// Sign-in window for one service, so the cards keep their shape.
+function openLink(key, title) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "auth-dialog ig-dialog";
+  dialog.innerHTML = `<h2>${escapeHtml(title)}</h2><div data-box></div><button type="button" class="text-button" data-close>Close</button>`;
+  dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  void linkPanel(dialog.querySelector("[data-box]"), key);
+}
+
+async function linkPanel(box, key) {
+  const path = `/api/v1/integrations/${key}`;
+  if (!S.authState) { box.innerHTML = "<p>Sign in to the platform first.</p>"; return; }
+  box.innerHTML = "<p>Checking…</p>";
+  let s = { connected: false };
+  try { s = await apiRequest(path); } catch (e) { box.innerHTML = `<p>${escapeHtml(e.status === 404 ? "Sign-in here works after the platform restarts." : e.message)}</p>`; return; }
+  if (s.connected) {
+    box.innerHTML = `<p>Linked as ${escapeHtml(s.login)}</p><button type="button" class="text-button">Disconnect</button>`;
+    box.querySelector("button").addEventListener("click", async () => { try { await apiRequest(path, { method: "DELETE" }); showToast("Disconnected"); } catch (e) { showToast(e.message); } await linkPanel(box, key); });
+    return;
+  }
+  box.innerHTML = `<p class="auth-hint">${escapeHtml(TOKEN_FROM[key] ?? "")}</p><form class="st-form"><label class="af-field"><span>Access token</span><input type="password" name="token" required minlength="10" autocomplete="off"/></label>${s.error ? "<p>The saved token no longer works.</p>" : ""}<button type="submit" class="secondary-button">Sign in</button></form>`;
+  box.querySelector("form").addEventListener("submit", async (e) => {
+    e.preventDefault(); const form = e.currentTarget, button = form.querySelector("button"); button.disabled = true;
+    try { await apiRequest(path, { method: "POST", body: { token: form.elements.token.value } }); showToast("Linked"); await linkPanel(box, key); }
+    catch (error) { showToast(error.message); button.disabled = false; }
+  });
 }

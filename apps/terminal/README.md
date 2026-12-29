@@ -7,11 +7,13 @@ This package is not on npm. Build it from a source checkout, then install the fi
 ```bash
 pnpm install --frozen-lockfile && pnpm prisma:generate
 cd apps/terminal && npm pack
-npm install --global ./rawaq-ai-0.1.3.tgz
+npm install --global ./rawaq-ai-1.0.0.tgz
 rawaq start
 ```
 
 Requirements: Node.js 22+ with npm (Linux, macOS or Windows). `rawaq` sets up its own local PostgreSQL; `rawaq install --admin-database-url URL` uses a server you control instead. It never downloads AI models and never drops an external database.
+
+![Terminal](../../docs/screenshots/terminal.png)
 
 ## Commands
 
@@ -37,9 +39,9 @@ License: Apache-2.0. © 2027 RawaQ AI Platform. All rights reserved.
 
 ## Interactive session
 
-Run `rawaq` in a terminal (no arguments) to open the session: the platform mark, a status line, streaming chat with the free models through the local gateway (FREE tier only), and slash commands (`/help`, `/model`, `/tools`, `/sessions`, `/resume`, `/status`, `/start`, `/stop`, `/exit`).
+Run `rawaq` in a terminal to open the chat: the pinned logo, a message box with a status line (model, folder, tools, tokens), and `/` commands (`/help`, `/model`, `/attach`, `/folders`, `/skill`, `/sessions`, `/resume`, `/rename`, `/hide`, `/restore`, `/history`, `/save`, `/update`, `/exit`). Esc interrupts a reply.
 
-- First run: signs you in once, lets you pick a project and creates a project key for this terminal. The key is stored privately (mode 0600) and is never printed.
-- Tools: `list_dir` and `read_file` run on their own inside the current folder (secret files such as `.env` and keys are never read); `write_file` and `run_command` ask for your approval every time. Commands are refused when rawaq runs as root, and a short forbidden list cannot be approved.
-- `rawaq -p "question"` prints one answer for scripts (read-only tools, nothing can be approved).
-- Conversations are saved per project (`/sessions`, `rawaq --resume`). Not yet tested against Claude Code-style long agent runs or a real provider.
+- First run: signs you in and creates a key for this terminal, stored privately and never printed.
+- A folder is read only after you trust it; secret files such as `.env` are never read; writing files and running commands ask every time.
+- `rawaq -p "question"` prints one answer for scripts.
+- Settings are in `~/.config/rawaq` on Linux, next to your skills, plugins, extensions and downloads.

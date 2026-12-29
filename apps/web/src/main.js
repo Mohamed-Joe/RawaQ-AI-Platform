@@ -1,6 +1,6 @@
 import { startQuotaWatch, checkQuotas } from "./quota-watch.js";
 // Router: each sidebar entry is its own page module under /src/pages, opened at its own address (/providers, /models, ...).
-import { setupChrome, setupHeaderSearch, setupHelp, setupAccountMenu, addBackButton } from "./chrome.js";
+import { setupChrome, setupHeaderSearch, setupHelp, setupAccountMenu, addBackButton, setPurpose } from "./chrome.js";
 import { apiRequest, S, hooks, pages, pageMeta, t, navigate, applyPreferences, checkApiHealth, restoreSession, renderLoginScreen, showForcedPasswordChange, updateAccountButton, showToast } from "./core.js";
 
 function currentPage() {
@@ -45,6 +45,9 @@ async function render() {
     const detail = location.pathname.replace(/^\/+|\/+$/g, "").match(/^providers\/([a-z0-9-]+)$/);
     if (detail) await (await import("./pages/provider-detail.js")).renderProviderDetail(detail[1]); else await module.render();
     addBackButton(page);
+    setPurpose(page);
+    const view = document.querySelector("#page-content");
+    view.classList.remove("page-in"); void view.offsetWidth; view.classList.add("page-in");
     void checkQuotas();
     const wantsNew = /\/new$/.test(location.pathname);
     if (wantsNew && page === "projects") { const f = document.querySelector("#project-create-form"); f?.classList.remove("hidden"); f?.scrollIntoView({ block: "center" }); f?.elements.name.focus(); }
@@ -54,6 +57,12 @@ async function render() {
   }
 }
 hooks.render = render;
+
+// Nothing fails silently.
+window.addEventListener("unhandledrejection", (e) => showToast(e.reason?.message || "Something went wrong."));
+window.addEventListener("error", (e) => { if (e.message) showToast("Something went wrong on this page. Reload and try again."); });
+window.addEventListener("offline", () => showToast("The network connection was lost."));
+window.addEventListener("online", () => showToast("The network connection is back."));
 hooks.afterSignIn = async () => { (await import("./pages/providers.js")).finishProviderConnect(); };
 
 // Links from the old one-page console (#providers) open the page's own address.
@@ -89,7 +98,6 @@ void checkApiHealth();
 const refreshProjectCount = async () => { const el = document.querySelector('a[data-page="projects"] .nav-count'); if (!el || !S.authState) return; try { el.textContent = String((await apiRequest("/api/v1/projects")).items.length); } catch { /* keep the last number */ } };
 setInterval(() => { void checkApiHealth(); void refreshProjectCount(); }, 15000);
 setTimeout(() => { void refreshProjectCount(); }, 3000);
-{ const copy = document.querySelector(".foot-copy"); if (copy) copy.textContent = `© ${new Date().getFullYear()} RawaQ AI Platform. All rights reserved.`; }
 void restoreSession();
 
 // Page titles: white text with the last word in the accent colour, the same as the overview heading.

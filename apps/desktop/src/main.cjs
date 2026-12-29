@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, ipcMain, shell, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, screen, shell, session } = require("electron");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
 const { promisify } = require("node:util");
@@ -8,7 +8,8 @@ const { execFile } = require("node:child_process");
 const execFileAsync = promisify(execFile);
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { access, mkdir, readFile, writeFile, rename } = require("node:fs/promises");
+const { access, mkdir, readFile, writeFile, rename, readdir, stat } = require("node:fs/promises");
+const { inflateRawSync } = require("node:zlib");
 
 let serviceOrigin = null;
 let mainWindow;
@@ -161,9 +162,12 @@ async function waitForPlatform() {
 
 function createWindow() {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === "media"));
+  // The window never exceeds the usable screen, and opens maximized so nothing starts off-screen.
+  const area = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
-    width: 1440, height: 940, minWidth: 960, minHeight: 640,
-    title: "RawaQ AI Platform", icon: path.join(__dirname, "icon.png"), backgroundColor: "#0b1020", show: false,
+    width: Math.min(1440, area.width), height: Math.min(940, area.height), minWidth: Math.min(760, area.width), minHeight: Math.min(520, area.height),
+    autoHideMenuBar: true,
+    title: "RawaQ AI Platform", icon: path.join(__dirname, "icon.png"), backgroundColor: "#212121", show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -180,7 +184,7 @@ function createWindow() {
     try { allowed = allowed || (serviceOrigin !== null && new URL(url).origin === serviceOrigin); } catch {}
     if (!allowed) event.preventDefault();
   });
-  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.once("ready-to-show", () => { mainWindow.maximize(); mainWindow.show(); });
   mainWindow.loadFile(path.join(__dirname, "onboarding.html"));
   mainWindow.on("closed", () => { mainWindow = null; });
 }
@@ -264,7 +268,7 @@ async function chatInit() {
   chatState = JSON.parse(lines[lines.length - 1]);
   const base = new URL(chatState.base);
   if (base.protocol !== "http:" || base.hostname !== "127.0.0.1") { chatState = null; throw new Error("Refusing a non-local platform address."); }
-  return { project: chatState.project };
+  return {};
 }
 
 ipcMain.handle("chat:init", async (event) => {
@@ -281,13 +285,24 @@ ipcMain.handle("chat:models", async () => {
   } catch { return []; }
 });
 
+// Text, or for a message with pictures: its text and up to four inline JPEG/PNG pictures.
+function messageContent(content) {
+  if (!Array.isArray(content)) return String(content ?? "").slice(0, 60000);
+  let pictures = 0;
+  return content.flatMap(part => {
+    if (part?.type === "text") return [{ type: "text", text: String(part.text).slice(0, 60000) }];
+    const url = part?.image_url?.url;
+    return typeof url === "string" && /^data:image\/(jpeg|png);base64,/.test(url) && url.length < 300000 && ++pictures <= 4 ? [{ type: "image_url", image_url: { url } }] : [];
+  });
+}
+
 ipcMain.handle("chat:send", async (event, payload) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
   if (!chatState) await chatInit();
-  const messages = Array.isArray(payload?.messages) ? payload.messages.slice(-40).map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content ?? "").slice(0, 60000) })) : [];
+  const messages = Array.isArray(payload?.messages) ? payload.messages.slice(-40).map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: messageContent(m.content) })) : [];
   const model = typeof payload?.model === "string" && payload.model ? payload.model : "auto";
   const system = typeof payload?.system === "string" ? payload.system.trim().slice(0, 8000) : "";
-  if (system) messages.unshift({ role: "system", content: system });
+  messages.unshift({ role: "system", content: `You are the RawaQ AI Platform assistant. Be concise and accurate. If you are unsure, say so.${system ? `\n${system}` : ""}` });
   chatAbort = new AbortController();
   const send = (channel, data) => { if (!event.sender.isDestroyed()) event.sender.send(channel, data); };
   try {
@@ -297,6 +312,12 @@ ipcMain.handle("chat:send", async (event, payload) => {
       body: JSON.stringify({ model, messages, stream: true })
     });
     let res = await post();
+    if (!res.ok && messages.some(m => Array.isArray(m.content))) {
+      const why = await res.clone().json().catch(() => ({}));
+      const detail = why.error?.message ?? why.message ?? "";
+      if (/NO_COMPATIBLE_MODEL/.test(detail)) throw new Error("No free model that can see pictures is ready. In the console, open Models, test a model that accepts images and enable it.");
+      if (/Non-text content/.test(detail)) throw new Error("The running platform is an older build and cannot take pictures. Run: rawaq restart");
+    }
     if (!res.ok) {
       const peek = await res.clone().json().catch(() => ({}));
       if (/NO_COMPATIBLE_MODEL/.test(peek.error?.message ?? peek.message ?? "")) {
@@ -344,11 +365,21 @@ ipcMain.handle("chat:send", async (event, payload) => {
   } finally { chatAbort = null; }
 });
 
+// The same official commands as the terminal, read-only listing ones only.
+const CHAT_CLI = new Set(["status", "skills", "roles", "plugins", "agents", "approvals"]);
+ipcMain.handle("chat:cli", async (event, args) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
+  const list = Array.isArray(args) ? args.map(String) : [];
+  if (!CHAT_CLI.has(list[0]) || list.length > 1) throw new Error("Use the command without extra words here. To change things, use the terminal or the web console.");
+  const out = await runCli(list, 60000);
+  return String(out.stdout ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim().slice(0, 8000) || "Nothing to show.";
+});
+
 ipcMain.handle("chat:stop", async () => { chatAbort?.abort(); return { ok: true }; });
 
 // ---- Local chat history: one JSON file in the app's own data folder, restored on every start ----
 const storeFile = () => path.join(app.getPath("userData"), "chats.json");
-const DEFAULT_STORE = { chats: [], activeId: null, settings: { system: "", model: "auto" } };
+const DEFAULT_STORE = { chats: [], projects: [], activeId: null, settings: { system: "", model: "auto" } };
 
 ipcMain.handle("store:load", async (event) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
@@ -372,7 +403,7 @@ ipcMain.handle("store:save", async (event, data) => {
   return { ok: true };
 });
 
-const CONSOLE_PATHS = new Set(["/dashboard", "/projects", "/agents", "/provider-directory", "/providers", "/models", "/connectors", "/integrations", "/routing", "/devices", "/workspaces", "/workflows", "/monitoring", "/users", "/roles", "/sessions", "/settings"]);
+const CONSOLE_PATHS = new Set(["/dashboard", "/projects", "/agents", "/provider-directory", "/providers", "/models", "/local-models", "/connectors", "/integrations", "/routing", "/devices", "/workspaces", "/workflows", "/monitoring", "/users", "/roles", "/sessions", "/settings"]);
 ipcMain.handle("console:open", async (event, target) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
   await findCli();
@@ -381,8 +412,80 @@ ipcMain.handle("console:open", async (event, target) => {
   return { ok: true };
 });
 
+// ---- Attachments: a folder the user picks and trusts, and the text of Word documents ----
+const SKIP_DIRS = new Set(["node_modules", "dist", "build", "target", "vendor", "__pycache__", "release"]);
+const PRIVATE_FILE = /(^\.)|secret|credential|password|token|id_rsa|id_ed25519|\.(pem|key|p12|pfx|keystore|jks|env)$/i;
+const TEXT_FILE = /\.(txt|md|markdown|csv|tsv|json|xml|html|css|js|cjs|mjs|ts|jsx|tsx|py|java|c|h|cpp|cs|go|rs|php|rb|sh|sql|ya?ml|toml|prisma)$|^(Dockerfile|Makefile|README|LICENSE)$/i;
+
+async function readFolder(root) {
+  const result = { name: path.basename(root), files: 0, skipped: 0, text: "" };
+  const queue = [[root, 0]];
+  let seen = 0;
+  while (queue.length && seen < 2000) {
+    const [dir, depth] = queue.shift();
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (++seen >= 2000) break;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < 4 && !entry.name.startsWith(".") && !SKIP_DIRS.has(entry.name)) queue.push([full, depth + 1]);
+        continue;
+      }
+      // Symbolic links are never followed, so nothing outside the chosen folder is read.
+      if (!entry.isFile() || PRIVATE_FILE.test(entry.name) || !TEXT_FILE.test(entry.name)) { result.skipped++; continue; }
+      const info = await stat(full).catch(() => null);
+      if (!info || info.size > 200 * 1024 || result.files >= 40 || result.text.length >= 45000) { result.skipped++; continue; }
+      const body = await readFile(full, "utf8").catch(() => null);
+      if (body === null || body.includes("\u0000")) { result.skipped++; continue; }
+      result.text += `\n# ${path.relative(root, full)}\n${body.slice(0, 45000 - result.text.length)}\n`;
+      result.files++;
+    }
+  }
+  return result;
+}
+
+// A .docx file is a zip; only word/document.xml is read, with a size cap on the unpacked text.
+function docxText(buffer) {
+  let end = buffer.length - 22;
+  while (end >= 0 && buffer.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) throw new Error("This is not a Word document.");
+  let at = buffer.readUInt32LE(end + 16);
+  for (let i = buffer.readUInt16LE(end + 10); i > 0; i--) {
+    const method = buffer.readUInt16LE(at + 10), size = buffer.readUInt32LE(at + 20), nameLength = buffer.readUInt16LE(at + 28);
+    const local = buffer.readUInt32LE(at + 42);
+    if (buffer.toString("utf8", at + 46, at + 46 + nameLength) === "word/document.xml") {
+      const from = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
+      const data = buffer.subarray(from, from + size);
+      const xml = (method === 8 ? inflateRawSync(data, { maxOutputLength: 30 * 1024 * 1024 }) : data).toString("utf8");
+      return xml.replace(/<\/w:p>/g, "\n").replace(/<w:tab\/>/g, "\t").replace(/<[^>]+>/g, "")
+        .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+    }
+    at += 46 + nameLength + buffer.readUInt16LE(at + 30) + buffer.readUInt16LE(at + 32);
+  }
+  throw new Error("This Word document has no readable text.");
+}
+
+ipcMain.handle("files:folder", async (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
+  const picked = await dialog.showOpenDialog(mainWindow, { title: "Add a folder", properties: ["openDirectory"] });
+  if (picked.canceled || !picked.filePaths[0]) return null;
+  const folder = picked.filePaths[0];
+  const decision = await dialog.showMessageBox(mainWindow, {
+    type: "question", buttons: ["Cancel", "Trust and add"], defaultId: 0, cancelId: 0, noLink: true,
+    title: "Trust this folder?", message: `Do you trust this folder?\n${folder}`,
+    detail: "The text of its files is added to your message and sent to the model provider that answers it. Hidden files, keys and files that look private are skipped."
+  });
+  return decision.response === 1 ? readFolder(folder) : null;
+});
+
+ipcMain.handle("files:docx", async (event, data) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
+  const buffer = Buffer.from(data);
+  if (buffer.length > 20 * 1024 * 1024) throw new Error("The document is larger than 20 MB.");
+  return docxText(buffer);
+});
+
 ipcMain.handle("chat:info", async () => ({
-  project: chatState?.project ?? null,
   api: chatState?.base ?? null,
   platform: process.platform, arch: process.arch, build: "2026-12-28.1"
 }));

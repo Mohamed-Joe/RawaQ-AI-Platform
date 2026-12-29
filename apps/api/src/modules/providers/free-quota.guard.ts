@@ -29,6 +29,14 @@ export interface QuotaLimitUsage {
   state: "OK" | "LOW" | "EXHAUSTED";
 }
 
+/** Adds up the same limits read in several project scopes. */
+export function sumQuotaUsage(scopes: QuotaLimitUsage[][]): QuotaLimitUsage[] {
+  return (scopes[0] ?? []).map((first, index) => {
+    const used = scopes.reduce((total, rows) => total + (rows[index]?.used ?? 0), 0);
+    return { ...first, used, remaining: Math.max(0, first.allowed - used), state: used >= first.allowed ? "EXHAUSTED" : used >= first.allowed * 0.8 ? "LOW" : "OK" };
+  });
+}
+
 /** Recorded use of every limit of one model. Tokens the provider did not report are not included. */
 export async function readQuotaUsage(
   tx: Prisma.TransactionClient,
@@ -80,25 +88,25 @@ export class PrismaFreeQuotaGuard implements FreeQuotaGuard {
       month: policy.requestsPerMonth !== undefined || policy.tokensPerMonth !== undefined,
     };
     const key = `${scope.tenantId}:${target.modelRowId}`;
-    const usage = await withTenantTransaction(scope, async (tx) => {
-      const read = async (since: Date) => {
-        const where = { tenantId: scope.tenantId, providerId: target.providerId, providerModelId: target.modelRowId, createdAt: { gte: since } };
-        const [total, sums, unknown] = await Promise.all([
-          tx.providerUsage.count({ where }),
-          tx.providerUsage.aggregate({ _sum: { inputTokens: true, outputTokens: true }, where }),
-          tx.providerUsage.count({ where: { ...where, OR: [{ inputTokens: null }, { outputTokens: null }] } }),
-        ]);
-        return {
-          requests: total,
-          tokens: (sums._sum.inputTokens ?? 0) + (sums._sum.outputTokens ?? 0) + unknown * target.estimatedTokens,
-        };
-      };
-      return {
-        minute: needed.minute ? await read(windows.minute) : { requests: 0, tokens: 0 },
-        day: needed.day ? await read(windows.day) : { requests: 0, tokens: 0 },
-        month: needed.month ? await read(windows.month) : { requests: 0, tokens: 0 },
-      };
-    });
+    const projectIds = await withTenantTransaction(scope, async (tx) =>
+      (await tx.projectWorkspace.findMany({ where: { tenantId: scope.tenantId }, select: { id: true } })).map((project) => project.id));
+    const usage = { minute: { requests: 0, tokens: 0 }, day: { requests: 0, tokens: 0 }, month: { requests: 0, tokens: 0 } };
+    // Usage rows are isolated per project while the provider's limit covers the whole account.
+    for (const projectId of projectIds.length ? projectIds : [null]) {
+      await withTenantTransaction(projectId ? { ...scope, projectId } : scope, async (tx) => {
+        for (const name of ["minute", "day", "month"] as const) {
+          if (!needed[name]) continue;
+          const where = { tenantId: scope.tenantId, providerId: target.providerId, providerModelId: target.modelRowId, createdAt: { gte: windows[name] } };
+          const [total, sums, unknown] = await Promise.all([
+            tx.providerUsage.count({ where }),
+            tx.providerUsage.aggregate({ _sum: { inputTokens: true, outputTokens: true }, where }),
+            tx.providerUsage.count({ where: { ...where, OR: [{ inputTokens: null }, { outputTokens: null }] } }),
+          ]);
+          usage[name].requests += total;
+          usage[name].tokens += (sums._sum.inputTokens ?? 0) + (sums._sum.outputTokens ?? 0) + unknown * target.estimatedTokens;
+        }
+      });
+    }
     const pending = this.inFlight.get(key) ?? { requests: 0, tokens: 0 };
     const over = (used: { requests: number; tokens: number }, requestLimit?: number, tokenLimit?: number) =>
       (requestLimit !== undefined && used.requests + pending.requests + 1 > requestLimit) ||

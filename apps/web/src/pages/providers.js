@@ -12,7 +12,7 @@ export async function renderProviders() {
   let saved = [];
   try { saved = (await apiRequest("/api/v1/providers")).items; } catch { /* cards still open */ }
   const builtIn = catalog();
-  const presets = [...builtIn, ...saved.filter((p) => !builtIn.some((b) => b.key === p.key)).map((p) => customPreset({ key: p.key, name: p.displayName || p.name || p.key, baseUrl: p.baseUrl }))];
+  const presets = [...builtIn, ...saved.filter((p) => !p.providerType?.startsWith("LOCAL_") && !builtIn.some((b) => b.key === p.key)).map((p) => customPreset({ key: p.key, name: p.displayName || p.name || p.key, baseUrl: p.baseUrl }))];
   if (!section.isConnected) return;
   const byKey = new Map(saved.map((p) => [p.key, p]));
   const ordered = [...presets].sort((a, b) => Number(isConnected(byKey.get(b.key))) - Number(isConnected(byKey.get(a.key))));

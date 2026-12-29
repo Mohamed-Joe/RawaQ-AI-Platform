@@ -1,5 +1,5 @@
 import { chmod, mkdir, readFile, writeFile, rename } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,11 +24,26 @@ export function dataDir() {
   return join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "rawaq");
 }
 
+/** Settings live where the operating system keeps them (Linux: ~/.config/rawaq). Data (database, logs) stays in dataDir(). */
+export function configDir() {
+  if (process.env.RAWAQ_HOME) return resolve(process.env.RAWAQ_HOME);
+  if (process.platform === "win32") return join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "RawaQ");
+  if (process.platform === "darwin") return dataDir();
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "rawaq");
+}
+
+// The main configuration file moves once from the old data folder to the settings folder. If it cannot, the old one stays in use.
+function configFile() {
+  const file = join(configDir(), "config.env"), old = join(dataDir(), "config.env");
+  if (file === old || existsSync(file) || !existsSync(old)) return file;
+  try { mkdirSync(configDir(), { recursive: true, mode: 0o700 }); renameSync(old, file); return file; } catch { return old; }
+}
+
 export function paths() {
   const root = dataDir();
   return {
     root,
-    config: join(root, "config.env"),
+    config: configFile(),
     state: join(root, "state"),
     logs: join(root, "logs"),
     backups: join(root, "backups"),
@@ -41,7 +56,7 @@ export function paths() {
 
 export async function ensureDirs() {
   const p = paths();
-  for (const dir of [p.root, p.state, p.logs, p.backups]) await mkdir(dir, { recursive: true, mode: 0o700 });
+  for (const dir of [p.root, configDir(), p.state, p.logs, p.backups]) await mkdir(dir, { recursive: true, mode: 0o700 });
   return p;
 }
 

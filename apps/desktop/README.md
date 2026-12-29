@@ -1,5 +1,7 @@
 # RawaQ AI — Desktop
 
+![desktop-chat](../../docs/screenshots/desktop-chat.png)
+
 This is a native Electron desktop shell for the local RawaQ AI installation. It is not a remote hosted client: it starts and opens the user's local platform services.
 
 ## Prerequisites

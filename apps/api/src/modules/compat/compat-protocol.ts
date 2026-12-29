@@ -12,7 +12,8 @@ export interface CompatTool { name: string; description?: string; parameters: Re
 export type CompatToolChoice = "auto" | "none" | "required" | { name: string };
 export interface CompatMessage {
   role: "system" | "user" | "assistant" | "tool";
-  content: string | null;
+  /** A list only for a user message that carries pictures. */
+  content: string | null | ContentPart[];
   toolCalls?: CompatToolCall[];
   toolCallId?: string;
 }
@@ -44,6 +45,9 @@ const invalid = (message: string) => new CompatError(400, "invalid_request_error
 
 /** "auto" (or any name without a slash) lets the router choose; "provider/model" pins one model. */
 export function parseModelSelector(model: unknown): Record<string, unknown> {
+  // "auto:fast" and "auto:quality" let a client ask for speed or for the best answer.
+  if (String(model) === "auto:fast") return { routeMode: "BEST_SPEED" };
+  if (String(model) === "auto:quality") return { routeMode: "BEST_QUALITY", preferReasoning: true };
   if (typeof model !== "string" || model.length === 0 || model.length > 200) throw invalid("model is required");
   // The paid tier is only ever used when the request names it: "paid:auto" or "paid:provider/model".
   if (model.startsWith("paid:")) return { ...parseModelSelector(model.slice(5)), tier: "PAID" };
@@ -61,6 +65,22 @@ function textOf(content: unknown, where: string): string {
     }).join("");
   }
   throw invalid(`Invalid content in ${where}`);
+}
+
+export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+const MAX_IMAGES = 4;
+// Pictures must be sent inline: a remote address would make the provider fetch a URL the caller chose.
+const INLINE_IMAGE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
+
+function userContent(content: unknown): string | ContentPart[] {
+  if (!Array.isArray(content) || !content.some((part) => isRecord(part) && part.type === "image_url")) return textOf(content, "message");
+  let images = 0;
+  return content.map((part): ContentPart => {
+    if (isRecord(part) && part.type === "text" && typeof part.text === "string") return { type: "text", text: part.text };
+    const url = isRecord(part) && part.type === "image_url" && isRecord(part.image_url) ? part.image_url.url : null;
+    if (typeof url !== "string" || !INLINE_IMAGE.test(url) || ++images > MAX_IMAGES) throw unsupported("Only up to 4 inline PNG, JPEG, WebP or GIF pictures");
+    return { type: "image_url", image_url: { url } };
+  });
 }
 
 function numberParameter(body: Record<string, unknown>, from: string, out: Record<string, number>, min: number, max: number) {
@@ -114,7 +134,7 @@ export function fromOpenAI(raw: unknown): CompatChat {
       return { role, content: entry.content === null || entry.content === undefined ? null : textOf(entry.content, "message"), toolCalls };
     }
     if (entry.tool_calls !== undefined && !(Array.isArray(entry.tool_calls) && entry.tool_calls.length === 0)) throw invalid("Invalid tool_calls");
-    return { role, content: textOf(entry.content, "message") };
+    return { role, content: role === "user" ? userContent(entry.content) : textOf(entry.content, "message") };
   });
   const tools: CompatTool[] = [];
   if (raw.tools !== undefined && raw.tools !== null) {

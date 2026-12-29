@@ -396,7 +396,8 @@ async function* emulatedStream(result: ProviderExecutionResult): AsyncGenerator<
 }
 
 function promptCharacters(input: { messages?: Array<{ content?: unknown; toolCalls?: unknown }> | undefined; input?: unknown; tools?: unknown }): number {
-  const measure = (value: unknown) => (typeof value === "string" ? value.length : (JSON.stringify(value ?? "") ?? "").length);
+  // An inline picture is billed as a picture, not by the length of its base64 text.
+  const measure = (value: unknown) => (typeof value === "string" ? value.length : (JSON.stringify(value ?? "") ?? "").replace(/data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+/g, "x".repeat(4000)).length);
   return (input.messages ?? []).reduce((sum, message) => sum + measure(message.content) + measure(message.toolCalls ?? ""), 0) +
     measure(input.input) + measure(input.tools ?? "");
 }

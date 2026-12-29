@@ -7,11 +7,10 @@ import { createReadStream } from "node:fs";
 import { join } from "node:path";
 import {
   APP_DIR, APP_NAME, CliError, EDITABLE_KEYS, PACKAGE_NAME, SECRET_KEYS, VERSION, apiUrl, dataDir, ensureDirs,
-  newConfig, paths, probe, readConfig, redact, requireBundledApp, requireConfig, requireNode, semverGreater, webUrl, writeConfig
-} from "./core.js";
+  newConfig, paths, probe, readConfig, redact, requireBundledApp, requireConfig, requireNode, semverGreater, webUrl, writeConfig, configDir } from "./core.js";
 import { assertSafeApplicationRole, clientGenerated, createBackup, generateClient, inspectRole, migrateDeploy, provisionApplicationRole, restoreBackup, toolExists } from "./db.js";
 import { runSupervisor, startSupervisor, stopSupervisor, supervisorStatus } from "./supervisor.js";
-import { banner } from "./ui.js";
+import { banner, steps, c } from "./ui.js";
 import { backupEmbedded, rootClusterHome, provisionEmbedded, restoreEmbedded, startEmbedded, stopEmbedded } from "./embedded-db.js";
 
 const out = (text = "") => process.stdout.write(`${text}\n`);
@@ -85,11 +84,9 @@ export async function install(args) {
   await writeConfig(config);
   out("");
   process.stdout.write(banner({ version: VERSION, lines: ["installed"] }));
-  out(`${APP_NAME} ${VERSION} is installed.`);
-  out(`Configuration: ${paths().config} (private, includes secrets)`);
-  out(`Database: ${redact(appUrl)}`);
-  out("Next: 'rawaq start'. It creates the local administrator and opens the console in your browser.");
-  if (!f["no-start"] && !args.includes("--no-start")) out("(Services are not started automatically; run 'rawaq start'.)");
+  process.stdout.write(steps("Installed. Next steps", [["rawaq start", "create the local administrator and open the console"], ["rawaq", "chat in the terminal"], ["rawaq help", "all commands"]]));
+  out(c.dim(`Configuration: ${paths().config} (private, includes secrets)`));
+  out(c.dim(`Database: ${redact(appUrl)}`));
 }
 
 // ---- Local sign-in: the administrator is created on this machine; its password is never shown or stored. ----
@@ -447,6 +444,7 @@ export async function uninstall(args) {
     const clusterHome = rootClusterHome();
     if (clusterHome) await rm(clusterHome, { recursive: true, force: true });
     await rm(dataDir(), { recursive: true, force: true });
+    for (const name of ["config.env", "config.json"]) await rm(join(configDir(), name), { force: true }); // skills and other files of the user stay
     out("Local data deleted, including the bundled database if one was used. External PostgreSQL databases were not touched.");
   } else out(`Configuration, backups and logs kept in ${dataDir()} (use --purge to delete). The PostgreSQL database is never dropped.`);
   out(`Removing the npm package...`);

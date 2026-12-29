@@ -4,11 +4,16 @@ import { createInterface } from "node:readline/promises";
 import { chmod, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { join, dirname, resolve, sep } from "node:path";
 import { CliError, VERSION, apiUrl, ensureDirs, paths, requireConfig } from "./core.js";
 import * as remote from "./remote.js";
 import * as commands from "./commands.js";
-import { MarkdownStream, banner, c, color, spinner } from "./ui.js";
+import { readAttachment } from "./attach.js";
+import { loadMemory, remember, saveMemory } from "./memory.js";
+import { MarkdownStream, banner, bubble, c, color, pin, spinner, unpin } from "./ui.js";
+import { card, compose } from "./composer.js";
+import { applyUpdate, checkUpdate } from "./update.js";
+import { FOLDERS, ensureUserDir, folder, listSkills, readSettings, readSkill, saveDownload, saveSettings } from "./userdir.js";
 import { READ_ONLY_TOOLS, TOOL_DEFINITIONS, runTool } from "./tools.js";
 
 const out = (text = "") => process.stdout.write(`${text}\n`);
@@ -39,7 +44,14 @@ function parseChatArgs(args) {
   return opts;
 }
 
-// One-time setup: sign in, choose a project and create a project key for the terminal (shown once, stored privately).
+// The Terminal and the Desktop app belong to the platform, not to a user project: their keys live in
+// one reserved workspace that the console never lists as a project.
+async function clientWorkspace() {
+  const found = (await remote.sessionApi("GET", "/api/v1/projects?scope=clients&limit=1")).items?.[0];
+  return found ?? remote.sessionApi("POST", "/api/v1/projects", { name: "RawaQ clients", key: "RAWAQ_CLIENTS", description: "Access keys for the Terminal and the Desktop app." });
+}
+
+// One-time setup: sign in and create a key for the terminal (shown once, stored privately).
 async function setup(base) {
   if ((await remote.loadSession()) && !(await remote.sessionApi("GET", "/api/v1/projects?limit=1").then(() => true, () => false))) await remote.localSignIn();
   if (!(await remote.loadSession())) {
@@ -47,17 +59,7 @@ async function setup(base) {
     else if (!process.stdin.isTTY) throw new CliError("Not set up yet. Run 'rawaq' once in an interactive terminal.", 2);
     else { out(`\n${c.bold("First run")}: sign in once with your owner username and password so this terminal can get its own key.\n`); await remote.login([]); }
   }
-  const projects = (await remote.sessionApi("GET", "/api/v1/projects?limit=100")).items ?? [];
-  if (projects.length === 0) {
-    out(c.dim("No project yet. Creating one called 'Terminal' for your chats (you can rename it in the web console)."));
-    projects.push(await remote.sessionApi("POST", "/api/v1/projects", { name: "Terminal", key: "TERMINAL", description: "Created by the rawaq terminal for chat." }));
-  }
-  let project = projects[0];
-  if (projects.length > 1 && process.stdin.isTTY) {
-    projects.forEach((p, i) => out(`  ${i + 1}. ${p.name ?? p.id}`));
-    project = projects[Number(await remote.askLine("Project number: ")) - 1];
-    if (!project) throw new CliError("Cancelled.", 2);
-  }
+  const project = await clientWorkspace();
   const created = await remote.sessionApi("POST", `/api/v1/projects/${project.id}/api-keys`, { name: `terminal-${hostname()}`.slice(0, 80) });
   const state = { base, projectId: project.id, projectName: project.name ?? project.id, key: created.key, model: "auto" };
   await writePrivate(stateFile(), JSON.stringify(state));
@@ -81,14 +83,12 @@ export async function chatKey(args = []) {
   const base = apiUrl(await requireConfig());
   const saved = await readJson(file);
   if (saved?.key && saved.base === base) { process.stdout.write(JSON.stringify({ base, key: saved.key, project: saved.projectName }) + "\n"); return; }
-  let projects;
-  const list = async () => (await remote.sessionApi("GET", "/api/v1/projects?limit=100")).items ?? [];
-  try { if (!(await remote.loadSession())) throw new CliError("no session", 2); projects = await list(); } catch (error) {
+  let project;
+  try { if (!(await remote.loadSession())) throw new CliError("no session", 2); project = await clientWorkspace(); } catch (error) {
     if (!(error instanceof CliError) || error.exitCode !== 2) throw error;
     if (!(await remote.localSignIn())) throw new CliError("Could not sign in on this computer. Open the web console once with 'rawaq open'.", 2);
-    projects = await list();
+    project = await clientWorkspace();
   }
-  const project = projects[0] ?? await remote.sessionApi("POST", "/api/v1/projects", { name: "Terminal", key: "TERMINAL", description: "Created by the rawaq terminal for chat." });
   const created = await remote.sessionApi("POST", `/api/v1/projects/${project.id}/api-keys`, { name: `${client}-${hostname()}`.slice(0, 80) });
   const state = { base, projectId: project.id, projectName: project.name ?? project.id, key: created.key, model: "auto" };
   await writePrivate(file, JSON.stringify(state));
@@ -146,10 +146,10 @@ async function streamChat({ state, model, messages, tools, signal, onText }) {
     const body = await res.json().catch(() => ({}));
     const detail = body.error?.message ?? body.message ?? "";
     if (res.status === 401) throw new CliError("The terminal key was rejected. Run /key to create a new one.", 2);
-    throw new CliError(/NO_COMPATIBLE_MODEL/.test(detail ?? "") ? String(model).startsWith("paid:") ? "No paid model is available. Paid models are off until they are enabled and priced under Settings, Paid models." : "No free model is ready. In the web console open Providers, press Test connection, then enable a model in Models. A connection test stays valid for 5 minutes." : `Gateway error ${res.status}${detail ? `: ${detail}` : ""}`, 2);
+    throw new CliError(/NO_COMPATIBLE_MODEL/.test(detail ?? "") ? String(model).startsWith("paid:") ? "No paid model is available. Paid models are off until they are enabled and priced under Settings, Paid models." : "No free model is ready. In the web console add a provider key under Providers and enable a free model under Models." : `Gateway error ${res.status}${detail ? `: ${detail}` : ""}`, 2);
   }
   const reader = res.body.getReader(); const decoder = new TextDecoder();
-  let buffer = ""; let content = ""; let finish = null; let used = null; const calls = [];
+  let buffer = ""; let content = ""; let finish = null; let used = null; let usage = null; const calls = [];
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -164,6 +164,7 @@ async function streamChat({ state, model, messages, tools, signal, onText }) {
         let json; try { json = JSON.parse(data); } catch { continue; }
         if (json.error) throw new CliError(`Model error: ${json.error.message ?? json.error.code ?? "unknown"}`, 2);
         if (json.model) used = json.model;
+        if (json.usage) usage = json.usage;
         const choice = json.choices?.[0]; if (!choice) continue;
         const delta = choice.delta ?? {};
         if (delta.content) { content += delta.content; onText(delta.content); }
@@ -178,11 +179,11 @@ async function streamChat({ state, model, messages, tools, signal, onText }) {
       }
     }
   }
-  return { content, calls: calls.filter(Boolean), finish, model: used };
+  return { content, calls: calls.filter(Boolean), finish, model: used, usage };
 }
 
 function trim(messages) {
-  const size = () => messages.reduce((n, m) => n + JSON.stringify(m).length, 0);
+  const size = () => messages.reduce((n, m) => n + JSON.stringify(Array.isArray(m.content) ? { ...m, content: m.content.filter((part) => part.type === "text") } : m).length, 0);
   while (size() > MAX_CONTEXT_CHARS && messages.length > 2) {
     messages.splice(1, 1);
     while (messages.length > 2 && messages[1].role !== "user") messages.splice(1, 1); // never leave an orphan tool message
@@ -193,7 +194,15 @@ const systemPrompt = (cwd, tools) => `You are the RawaQ AI Platform assistant ru
 
 async function runTurn(ctx, text) {
   const mark = ctx.messages.length;
-  ctx.messages.push({ role: "user", content: text });
+  const files = ctx.attachments?.splice(0) ?? [];
+  const full = [text, ...files.map((f) => f.note)].join("\n\n");
+  const pictures = files.flatMap((f) => f.pictures).slice(0, 4);
+  ctx.messages.push({ role: "user", content: pictures.length ? [{ type: "text", text: full }, ...pictures.map((url) => ({ type: "image_url", image_url: { url } }))] : full });
+  const sent = ctx.messages[mark];
+  if (pictures.length && !ctx.plain) out(c.dim("  Pictures attached: a free model that can see them is chosen for this message."));
+  await remember(text).then((kept) => { if (kept && !ctx.plain) out(c.dim("  Saved to memory. /memory shows it.")); }).catch(() => {});
+  const extra = await recall(ctx).catch(() => "");
+  const outgoing = () => (extra ? [{ ...ctx.messages[0], content: `${ctx.messages[0].content}\n\n${extra}` }, ...ctx.messages.slice(1)] : ctx.messages);
   const abort = new AbortController(); ctx.abort = abort; ctx.busy = true;
   try {
     for (let step = 0; step < MAX_STEPS; step += 1) {
@@ -202,20 +211,21 @@ async function runTurn(ctx, text) {
       const md = new MarkdownStream((w) => process.stdout.write(w), ctx.plain);
       let result;
       try {
-        result = await streamChat({ state: ctx.state, model: ctx.model, messages: ctx.messages, tools: ctx.tools, signal: abort.signal, onText: (t) => { if (first) { wait.stop(); first = false; } md.push(t); } });
+        result = await streamChat({ state: ctx.state, model: pictures.length ? "auto" : ctx.model, messages: outgoing(), tools: ctx.tools, signal: abort.signal, onText: (t) => { if (first) { wait.stop(); first = false; if (!ctx.plain) process.stdout.write(`\n${c.accent("•")} `); } md.push(t); } });
       } finally { wait.stop(); md.end(); }
+      if (ctx.stats) { const u = result.usage ?? {}; ctx.stats.in += u.prompt_tokens ?? 0; ctx.stats.out += u.completion_tokens ?? 0; ctx.stats.last = u.total_tokens ?? 0; ctx.stats.used = result.model ?? ctx.stats.used; }
       if (!result.calls.length) {
         ctx.messages.push({ role: "assistant", content: result.content });
-        if (ctx.plain) { if (result.content && !result.content.endsWith("\n")) out(); } else out(c.dim(`  ${result.model ?? ctx.model}`));
+        if (ctx.plain) { if (result.content && !result.content.endsWith("\n")) out(); } else out(c.dim(`  ${result.model ?? ctx.model} · ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`));
         return;
       }
       const calls = result.calls.map((call) => ({ ...call, id: call.id || `call_${randomBytes(4).toString("hex")}` }));
       ctx.messages.push({ role: "assistant", content: result.content || null, tool_calls: calls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: call.args || "{}" } })) });
       for (const call of calls) {
         let args; try { args = JSON.parse(call.args || "{}"); } catch { args = null; }
-        if (!ctx.plain) out(`${c.accent("●")} ${c.bold(call.name)} ${c.dim(args ? String(args.path ?? args.command ?? "").slice(0, 80) : "")}`);
+        if (!ctx.plain) out(`${c.accent("•")} ${c.bold(call.name)} ${c.dim(args ? String(args.path ?? args.command ?? "").slice(0, 80) : "")}`);
         const reply = args ? await runTool(call.name, args, { root: ctx.cwd, approve: ctx.approve }) : "Error: the tool arguments were not valid JSON.";
-        if (!ctx.plain) out(c.dim(`  ${reply.split("\n")[0].slice(0, 100)}`));
+        if (!ctx.plain) out(c.dim(`  └ ${reply.split("\n")[0].slice(0, 100)}`));
         ctx.messages.push({ role: "tool", tool_call_id: call.id, content: reply });
       }
     }
@@ -224,13 +234,17 @@ async function runTurn(ctx, text) {
     ctx.messages.length = mark; // drop the unfinished turn so the conversation stays valid
     if (abort.signal.aborted) { out(c.dim("\nCancelled. This turn was discarded.")); return; }
     throw error;
-  } finally { ctx.busy = false; ctx.abort = null; }
+  } finally {
+    ctx.busy = false; ctx.abort = null;
+    if (Array.isArray(sent.content)) sent.content = sent.content[0].text; // pictures are sent once and not stored
+  }
 }
 
 async function saveSession(ctx) {
   if (ctx.messages.length < 2) return;
   const dir = sessionsDir(ctx.state.projectId);
-  await writePrivate(join(dir, `${ctx.id}.json`), JSON.stringify({ id: ctx.id, cwd: ctx.cwd, model: ctx.model, updatedAt: new Date().toISOString(), messages: ctx.messages.slice(1) }));
+  const { title, hidden } = (await readJson(join(dir, `${ctx.id}.json`))) ?? {};
+  await writePrivate(join(dir, `${ctx.id}.json`), JSON.stringify({ title, hidden, id: ctx.id, cwd: ctx.cwd, model: ctx.model, updatedAt: new Date().toISOString(), messages: ctx.messages.slice(1) }));
 }
 
 async function listSessions(projectId) {
@@ -240,13 +254,38 @@ async function listSessions(projectId) {
   return items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 }
 
+// What the model is told besides the conversation: saved memory and earlier topics from this folder.
+async function recall(ctx) {
+  const memory = await loadMemory();
+  if (!memory.enabled || !ctx.state.projectId) return "";
+  const earlier = (await listSessions(ctx.state.projectId)).filter((s) => s.cwd === ctx.cwd && s.id !== ctx.id && !s.archived && !s.hidden).slice(0, 5)
+    .map((s) => String(s.messages.find((m) => m.role === "user")?.content ?? "").replace(/\s+/g, " ").slice(0, 120)).filter(Boolean);
+  return [memory.items.length ? `Things the user asked you to remember:\n${memory.items.map((i) => `- ${i.text}`).join("\n")}` : "",
+    earlier.length ? `Topics of earlier conversations in this folder:\n${earlier.map((t) => `- ${t}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
+}
+
 const HELP = `Commands
   /help                 this list
   /model [name|list]    show, set or list models (auto = best free model)
+  /mode auto|fast|quality   choose speed or the best answer
+  /new                  same as /clear
+  /console /settings    open the web console
   /tools [on|off]       file and command tools (writes and commands ask you first)
   /clear                start a new conversation
-  /sessions             recent conversations of this project
+  /sessions             recent conversations in this terminal
   /resume [id]          continue a saved conversation
+  /attach <file>        add a file, picture or video to your next message
+  /update               check for a new version
+  /history              read the whole conversation
+  /folders              your RawaQ folder (skills, plugins, extensions, downloads)
+  /skill [name]         list your skills, or use one
+  /save [name]          save the last answer to downloads
+  /rename <title>       rename this conversation
+  /archive [id|all]     move this, one or all conversations to the archive
+  /hide [id]            hide this or one conversation
+  /restore <id>         bring back an archived or hidden conversation
+  /delete <id>          delete a saved conversation
+  /memory [add <text>|forget <n>|on|off|clear]   what RawaQ AI remembers
   /status               platform services
   /start  /stop         start or stop the local platform
   /login  /key          sign in again / create a new terminal key
@@ -292,8 +331,9 @@ export async function chat(args) {
   const history = (await readFile(historyFile(), "utf8").catch(() => "")).split("\n").filter(Boolean).reverse().slice(0, 500);
   const COMMANDS = [
     ["/help", "Show all commands"], ["/models", "List the free models you can use"], ["/model", "Show or set the model, e.g. /model auto"],
+    ["/mode", "Speed or quality: /mode auto, fast or quality"], ["/new", "Start a new conversation"], ["/console", "Open the web console"], ["/settings", "Open the settings in the web console"],
     ["/tools", "Turn file and command tools on or off"], ["/clear", "Start a new conversation"], ["/sessions", "Saved conversations"],
-    ["/resume", "Continue a saved conversation"], ["/status", "Platform and service status"], ["/start", "Start the platform"], ["/stop", "Stop the platform"],
+    ["/resume", "Continue a saved conversation"], ["/archive", "Archive conversations"], ["/delete", "Delete a saved conversation"], ["/attach", "Add a file, picture or video"], ["/update", "Check for a new version"], ["/history", "Read the whole conversation"], ["/folders", "Your RawaQ folder"], ["/skill", "Use a skill from your folder"], ["/save", "Save the last answer to downloads"], ["/rename", "Rename this conversation"], ["/hide", "Hide a conversation"], ["/restore", "Bring back a hidden or archived one"], ["/memory", "What RawaQ AI remembers"], ["/status", "Platform and service status"], ["/start", "Start the platform"], ["/stop", "Stop the platform"],
     ["/skills", "Skills"], ["/roles", "Roles"], ["/plugins", "Plugins"], ["/agents", "Agents"], ["/approvals", "Actions waiting for approval"],
     ["/login", "Sign in again"], ["/key", "Create a new key for this terminal"], ["/exit", "Leave"]
   ];
@@ -303,20 +343,41 @@ export async function chat(args) {
   const width = () => Math.max(Math.min((process.stdout.columns ?? 80) - 2, 100), 20);
   const rule = () => c.dim("─".repeat(width()));
   let sel = 0; let lastTyped = "";
-  const hitsFor = (typed) => (typed.startsWith("/") && !typed.includes(" ") ? COMMANDS.filter(([n]) => n.startsWith(typed)) : []);
+  // Search by name first, then by any word of the description.
+  const hitsFor = (typed) => {
+    if (!typed.startsWith("/") || typed.includes(" ")) return [];
+    const q = typed.slice(1).toLowerCase();
+    const byName = COMMANDS.filter(([n]) => n.startsWith(typed)).sort(([a], [b]) => Number(b === typed) - Number(a === typed));
+    return [...byName, ...COMMANDS.filter(([n, d]) => !byName.some(([b]) => b === n) && q.length > 1 && `${n} ${d}`.toLowerCase().includes(q))];
+  };
+  let picking = null; let atPrompt = false;
+  // The bar under the input: chosen model, the model that answered, tokens, tools and the time.
+  const statusBar = () => {
+    const { in: sent, out: got, last, used } = ctx.stats;
+    const parts = [`model ${ctx.model}`, used && used !== ctx.model ? `answered by ${used}` : "", `tokens ${(sent + got).toLocaleString("en-US")} (in ${sent.toLocaleString("en-US")}, out ${got.toLocaleString("en-US")}, last ${last.toLocaleString("en-US")})`, `tools ${ctx.tools.length ? "on" : "off"}`, new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })];
+    const lines = [""];
+    for (const part of parts.filter(Boolean)) {
+      const now = lines[lines.length - 1];
+      if (now && now.length + part.length + 3 > width()) lines.push(part); else lines[lines.length - 1] = now ? `${now} │ ${part}` : part;
+    }
+    return lines.map((line) => c.dim(line.slice(0, width()))).join("\n");
+  };
   const drawMenu = () => {
+    if (picking || !atPrompt) return;
     const typed = rl.line ?? "";
     if (typed !== lastTyped) { sel = 0; lastTyped = typed; }
     const hits = hitsFor(typed);
     sel = Math.min(sel, Math.max(hits.length - 1, 0));
     const first = Math.max(0, Math.min(sel - (MENU_ROWS - 2), hits.length - (MENU_ROWS - 1)));
     const body = hits.slice(first, first + MENU_ROWS - 1).map(([n, d], i) => (first + i === sel ? `${c.accent("›")} ${c.bold(c.accent(n.padEnd(11)))} ${d}` : `  ${n.padEnd(11)} ${c.dim(d)}`)).join("\n");
-    process.stdout.write(`\x1b7\x1b[2B\r\x1b[J${body}\x1b8`);
+    process.stdout.write(`\x1b7\x1b[2B\r\x1b[J${body || statusBar()}\x1b8`);
   };
   const member = (name) => { for (let p = rl; p; p = Object.getPrototypeOf(p)) { if (name in Object(p) && Object.prototype.hasOwnProperty.call(p, name)) return name; const sym = Object.getOwnPropertySymbols(p).find((k) => k.description === name); if (sym) return sym; } return null; };
   const TTY = member("_ttyWrite"); const REFRESH = member("_refreshLine");
   const baseWrite = TTY ? rl[TTY].bind(rl) : null;
   if (baseWrite) rl[TTY] = (chunk, key) => {
+    if (picking) { picking(key ?? {}, chunk); return; }
+    if (ctx.busy && key?.name === "escape") { ctx.abort?.abort(); return; }
     const hits = hitsFor(rl.line ?? "");
     if (hits.length && key) {
       if (key.name === "up" || key.name === "down") { sel = (sel + (key.name === "down" ? 1 : hits.length - 1)) % hits.length; drawMenu(); return; }
@@ -328,21 +389,62 @@ export async function chat(args) {
     baseWrite(chunk, key);
   };
   process.stdin.on("keypress", () => setImmediate(drawMenu));
+  // A list chosen with the arrows and Enter. Esc or Ctrl+C returns null; a shortcut letter picks at once.
+  async function choose(title, options) {
+    if (!baseWrite) {
+      options.forEach(([label], i) => out(`  ${i + 1}) ${label}`));
+      return options[Number(await rl.question(`${title} `)) - 1]?.[1] ?? null;
+    }
+    const rows = Math.min(options.length, 10);
+    let at = 0;
+    const draw = (again) => {
+      const first = Math.max(0, Math.min(at - rows + 1, options.length - rows));
+      const body = options.slice(first, first + rows).map(([label], i) => (first + i === at ? `${c.accent("›")} ${c.bold(c.accent(label))}` : `  ${label}`));
+      process.stdout.write(`${again ? `\x1b[${rows + 1}A\r\x1b[J` : ""}${c.bold(title)} ${c.dim("(arrows, Enter)")}\n${body.join("\n")}\n`);
+    };
+    draw(false);
+    rl.resume();
+    return new Promise((done) => {
+      const finish = (value) => { picking = null; rl.line = ""; rl.cursor = 0; done(value); };
+      picking = (key, chunk) => {
+        if (key.name === "up" || key.name === "down") { at = (at + (key.name === "down" ? 1 : options.length - 1)) % options.length; draw(true); return; }
+        if (key.name === "return" || key.name === "enter") return finish(options[at][1]);
+        if (key.name === "escape" || (key.ctrl && key.name === "c")) return finish(null);
+        const hit = options.find((option) => option[2] && option[2] === String(chunk ?? "").toLowerCase());
+        if (hit) finish(hit[1]);
+      };
+    });
+  }
+  const useModel = async (id) => { ctx.model = id; await writePrivate(stateFile(), JSON.stringify({ ...state, model: id })); out(`Model: ${id}`); };
   const closed = new Promise((done) => rl.once("close", done));
   let allowWrites = false; let armed = false;
+  const clock = setInterval(() => drawMenu(), 30_000); clock.unref(); rl.once("close", () => clearInterval(clock));
 
   const ctx = {
-    state, model, cwd, plain: false, id: randomBytes(5).toString("hex"), tools: opts.tools ? TOOL_DEFINITIONS : [], busy: false, abort: null,
+    state, model, cwd, stats: { in: 0, out: 0, last: 0, used: "" }, plain: false, id: randomBytes(5).toString("hex"), tools: opts.tools ? TOOL_DEFINITIONS : [], busy: false, abort: null,
     messages: [{ role: "system", content: systemPrompt(cwd, opts.tools) }],
     approve: async ({ title, detail }) => {
       const isWrite = title.startsWith("Write");
       if (isWrite && allowWrites) return true;
       out(`\n${c.yellow("Approval needed")} ${c.bold(title)}\n${detail.split("\n").map((l) => c.dim(`  ${l}`)).join("\n")}`);
-      const answer = (await rl.question(`${isWrite ? "Allow? [y]es / [n]o / [a]lways for writes this session: " : "Allow? [y]es / [n]o: "}`)).trim().toLowerCase();
+      const answer = await choose("Allow?", [["Yes", "y", "y"], ["No", "n", "n"], ...(isWrite ? [["Always, for writes this session", "a", "a"]] : [])]);
       if (isWrite && answer === "a") { allowWrites = true; return true; }
-      return answer === "y" || answer === "yes";
+      return answer === "y";
     }
   };
+
+  // File and command tools work only in folders the user has said they trust.
+  const trustFile = join(dirname(stateFile()), "trusted-folders.json");
+  async function confirmTrust() {
+    const trusted = (await readJson(trustFile)) ?? [];
+    if (trusted.includes(cwd)) return true;
+    out(`\n${c.bold("Folder access")}\n${cwd}\n\nTrust this folder? RawaQ AI can read its files, and asks you before changing files or running commands.\nContinue only if you trust these files. Your decision is saved.`);
+    const answer = await choose("Trust it?", [["Trust and continue", true, "y"], ["Chat only, without the files", false, "n"], ["Exit", "exit", "e"]]);
+    if (answer === "exit") { rl.close(); process.exit(0); }
+    if (answer !== true) return false;
+    await writePrivate(trustFile, JSON.stringify([...trusted, cwd]));
+    return true;
+  }
 
   if (opts.resume) {
     const saved = (await listSessions(state.projectId)).find((s) => opts.resume === "latest" || s.id === opts.resume);
@@ -350,8 +452,43 @@ export async function chat(args) {
     Object.assign(ctx, { id: saved.id, model: saved.model ?? model }); ctx.messages.push(...saved.messages);
   }
 
-  out(banner({ version: VERSION, lines: [`${c.green("FREE")} models · ${c.bold(ctx.model)} · ${state.projectName}`, c.dim(`${cwd}`), c.dim("© 2027 RawaQ AI Platform · by Mr. Joe · Apache-2.0")] }));
+  await ensureUserDir().catch(() => {});
+  process.once("exit", unpin);
+  const showStart = () => {
+    const lines = [`${c.green("FREE")} models · ${c.bold(ctx.model)} · Terminal`, c.dim(`${cwd}`), c.dim("© 2027 RawaQ AI Platform · by Mr. Joe · Apache-2.0")];
+    if (pin()) out(`\n${card([`>_ RawaQ AI Platform (v${VERSION})`, "", `model:     ${ctx.model}   /model to change`, `directory: ${cwd}`, "access:    free models only"])}\n${c.dim("  © 2027 RawaQ AI Platform · by Mr. Joe · Apache-2.0")}\n`);
+    else out(banner({ version: VERSION, lines }));
+  };
+  showStart();
+
+  // A newer version is shown first, with where it comes from, and runs only if the user trusts it.
+  async function offerUpdate(asked) {
+    let update;
+    try { update = await checkUpdate(); } catch (error) { if (asked) out(c.yellow(`Cannot check for updates: ${error.message.split("\n")[0]}`)); return false; }
+    if (!update) { if (asked) out(c.dim("You have the latest version.")); return false; }
+    if (!asked && (await readSettings()).skippedUpdate === update.commit) return false;
+    out(`\n${c.bold("Update available")} · v${VERSION} → v${update.version} (${update.count} changes)\n${c.dim(`Source: ${update.source}`)}\n${update.notes.map((n) => c.dim(`  ${n}`)).join("\n")}\n\nDo you trust these files? They will be downloaded and run on this computer.`);
+    const answer = await choose("Update?", [["Trust and update now", "now", "y"], ["Skip", "skip", "s"], ["Skip until next version", "never", "n"]]);
+    if (answer === "never") await saveSettings({ skippedUpdate: update.commit });
+    if (answer !== "now") return false;
+    unpin(); rl.close(); process.stdin.setRawMode?.(false);
+    applyUpdate(update.commit);
+    out(c.green("Updated. Run rawaq again."));
+    return true;
+  }
+  const welcomed = join(dirname(stateFile()), "welcomed");
+  if ((await readFile(welcomed, "utf8").catch(() => "")) !== VERSION) {
+    out(`\n${c.bold(`Welcome to RawaQ AI Platform v${VERSION}`)}\n  A free-models AI assistant in your terminal and desktop, on your own computer.\n${c.yellow("  Warning:")} answers can be wrong, check the important ones. Text and files you share are sent\n  to the model provider that answers. Never type keys or passwords into the chat.\n`);
+    await writePrivate(welcomed, VERSION);
+  }
   out(c.dim("Type / to see the commands. Replies appear under your message; files and commands need your OK first."));
+
+  if (await offerUpdate(false)) return;
+
+  if (ctx.tools.length && !(await confirmTrust())) {
+    ctx.tools = []; ctx.messages[0] = { role: "system", content: systemPrompt(cwd, false) };
+    out(c.dim("Folder not trusted: chat only, no file or command tools."));
+  }
 
   const bye = async () => {
     await saveSession(ctx).catch(() => {});
@@ -368,15 +505,30 @@ export async function chat(args) {
 
   for (;;) {
     let line;
-    try {
+    if (color() && baseWrite) {
+      const home = process.env.HOME && cwd.startsWith(process.env.HOME) ? `~${cwd.slice(process.env.HOME.length)}` : cwd;
+      line = await compose({
+        history: rl.history ?? [], hits: hitsFor,
+        status: () => [ctx.model, ctx.stats.used && ctx.stats.used !== ctx.model ? ctx.stats.used : "", home, `tools ${ctx.tools.length ? "on" : "off"}`, `${(ctx.stats.in + ctx.stats.out).toLocaleString("en-US")} tokens`].filter(Boolean).join(" · ")
+      });
+      if (line === null) break;
+      if (rl.history && rl.history[0] !== line) rl.history.unshift(line.replace(/\n/g, " "));
+      rl.line = ""; rl.cursor = 0;
+      out(`${bubble(line)}`);
+    } else try {
       // The input sits between two rules; room is reserved below for the command list.
       process.stdout.write(`${rule()}\n\n${rule()}${"\n".repeat(MENU_ROWS)}\x1b[${MENU_ROWS + 1}A`);
-      line = await Promise.race([rl.question(`${c.accent("›")} `), closed.then(() => null)]);
+      const asked = rl.question(`${c.accent("›")} `);
+      atPrompt = true; drawMenu();
+      line = await Promise.race([asked, closed.then(() => null)]).finally(() => { atPrompt = false; });
     } catch { break; }
-    process.stdout.write("\x1b[1B\r\x1b[J");
+    if (color() && baseWrite) { /* the message box already cleared itself */ } else if (line !== null && color() && line.trim() && !line.endsWith("\\")) {
+      const above = Math.max(Math.ceil((line.length + 2) / (process.stdout.columns || 80)), 1) + 1;
+      process.stdout.write(`\x1b[${above}A\r\x1b[J${bubble(line)}\n`);
+    } else process.stdout.write("\x1b[1B\r\x1b[J");
     if (line === null) break;
     armed = false;
-    while (line.endsWith("\\")) { const more = await Promise.race([rl.question(c.dim("… ")), closed.then(() => null)]); if (more === null) break; line = `${line.slice(0, -1)}\n${more}`; }
+    while (!(color() && baseWrite) && line.endsWith("\\")) { const more = await Promise.race([rl.question(c.dim("… ")), closed.then(() => null)]); if (more === null) break; line = `${line.slice(0, -1)}\n${more}`; }
     line = line.trim();
     if (!line) continue;
     try {
@@ -384,23 +536,91 @@ export async function chat(args) {
         const [name, ...rest] = line.slice(1).split(/\s+/);
         if (name === "exit" || name === "quit") break;
         else if (name === "help") out(HELP);
-        else if (name === "clear") { await saveSession(ctx); ctx.messages = [ctx.messages[0]]; ctx.id = randomBytes(5).toString("hex"); out(c.dim("New conversation.")); }
+        else if (name === "console" || name === "settings") await commands.openConsole([]);
+        else if (name === "mode") {
+          const modes = { auto: "auto", fast: "auto:fast", quality: "auto:quality" };
+          if (!rest[0]) { const picked = await choose("Mode", [["auto — picks by the request", "auto"], ["fast — quickest answer", "fast"], ["quality — best answer", "quality"]]); if (!picked) continue; rest[0] = picked; }
+          if (!modes[rest[0]]) throw new CliError("Usage: /mode auto|fast|quality", 2);
+          ctx.model = modes[rest[0]]; await writePrivate(stateFile(), JSON.stringify({ ...state, model: ctx.model })); out(`Mode: ${rest[0]}`);
+        }
+        else if (name === "clear" || name === "new") { await saveSession(ctx); ctx.messages = [ctx.messages[0]]; ctx.id = randomBytes(5).toString("hex"); showStart(); out(c.dim("New conversation.")); }
         else if (name === "tools") {
+          if (rest[0] === "on" && !(await confirmTrust())) throw new CliError("Tools stay off: this folder is not trusted.", 2);
           if (rest[0] === "off") ctx.tools = []; else if (rest[0] === "on") ctx.tools = TOOL_DEFINITIONS; else if (rest[0]) throw new CliError("Usage: /tools [on|off]", 2);
           ctx.messages[0] = { role: "system", content: systemPrompt(cwd, ctx.tools.length > 0) };
           out(`Tools ${ctx.tools.length ? "on" : "off"}.`);
         } else if (name === "model" || name === "models") {
-          if (name === "models" || rest[0] === "list") {
+          if (name === "models" || !rest[0] || rest[0] === "list") {
             const res = await fetch(`${state.base}/v1/models`, { headers: { authorization: `Bearer ${state.key}` }, signal: AbortSignal.timeout(20000) });
             const body = await res.json().catch(() => ({}));
             if (!res.ok) throw new CliError(`Cannot list models (${res.status}).`, 2);
-            (body.data ?? []).forEach((m) => out(`  ${m.id}`));
-          } else if (rest[0]) { ctx.model = rest[0]; await writePrivate(stateFile(), JSON.stringify({ ...state, model: ctx.model })); out(`Model: ${ctx.model}`); } else out(`Model: ${ctx.model}`);
-        } else if (name === "sessions") {
+            const ids = ["auto", ...(body.data ?? []).map((m) => m.id).filter((id) => id !== "auto")];
+            const picked = await choose(`Model (now ${ctx.model})`, ids.map((id) => [id, id]));
+            if (picked) await useModel(picked);
+          } else if (rest[0]) await useModel(rest[0]);
+        } else if (name === "memory") {
+          const memory = await loadMemory(); const [action, ...words] = rest;
+          if (action === "add") out((await remember(words.join(" "), true)) ? "Saved." : "Not saved: empty, repeated, memory off, or it looks like a secret.");
+          else if (action === "forget") { if (!memory.items[Number(words[0]) - 1]) throw new CliError("Usage: /memory forget <number>", 2); memory.items.splice(Number(words[0]) - 1, 1); await saveMemory(memory); out("Forgotten."); }
+          else if (action === "on" || action === "off") { memory.enabled = action === "on"; await saveMemory(memory); out(`Memory is ${action}.`); }
+          else if (action === "clear") { if ((await choose("Forget everything?", [["No", false, "n"], ["Yes", true, "y"]])) === true) { await saveMemory({ ...memory, items: [] }); out("Memory is empty."); } }
+          else { out(c.dim(`Memory is ${memory.enabled ? "on" : "off"}.`)); if (!memory.items.length) out(c.dim("Nothing saved yet.")); memory.items.forEach((item, i) => out(`  ${i + 1}. ${item.text}`)); }
+        } else if (name === "archive" || name === "delete") {
           const items = await listSessions(state.projectId);
-          if (!items.length) out(c.dim("No saved conversations yet.")); else items.slice(0, 15).forEach((s) => out(`  ${s.id}  ${String(s.updatedAt).slice(0, 16)}  ${(s.messages.find((m) => m.role === "user")?.content ?? "").toString().slice(0, 60)}`));
+          if (name === "archive") await saveSession(ctx);
+          const all = await listSessions(state.projectId);
+          const targets = rest[0] === "all" && name === "archive" ? all : all.filter((s) => s.id === (rest[0] ?? (name === "archive" ? ctx.id : "")));
+          if (!targets.length) throw new CliError(name === "delete" ? "Usage: /delete <id> (see /sessions)" : "No such conversation.", 2);
+          if (name === "delete") { if ((await choose(`Delete ${targets[0].id}?`, [["No", false, "n"], ["Yes", true, "y"]])) !== true) continue; }
+          for (const s of targets) {
+            const path = join(sessionsDir(state.projectId), `${s.id}.json`);
+            if (name === "delete") await rm(path, { force: true }); else await writePrivate(path, JSON.stringify({ ...s, archived: true }));
+          }
+          if (targets.some((s) => s.id === ctx.id)) { ctx.messages = [ctx.messages[0]]; ctx.id = randomBytes(5).toString("hex"); }
+          out(c.dim(`${name === "delete" ? "Deleted" : "Archived"}: ${targets.length}.`));
+        } else if (name === "update") {
+          if (await offerUpdate(true)) break;
+        } else if (name === "history") {
+          unpin();
+          for (const m of ctx.messages.slice(1)) out(m.role === "user" ? bubble(String(m.content)) : String(m.content ?? ""));
+          await rl.question(c.dim("\nScroll up to read. Press Enter to return. "));
+          showStart();
+        } else if (name === "folders") {
+          out(c.dim("Your RawaQ folder:")); FOLDERS.forEach((f) => out(`  ${folder(f)}`));
+        } else if (name === "skill") {
+          if (!rest[0]) { const found = await listSkills(); out(found.length ? found.join("\n") : c.dim(`No skills yet. Put a .md file in ${folder("skills")}`)); continue; }
+          const text = await readSkill(rest[0]).catch(() => { throw new CliError(`No skill called ${rest[0]}.`, 2); });
+          ctx.messages.push({ role: "system", content: `Follow this skill from the user:\n${text}` });
+          out(c.dim(`Skill ${rest[0]} is on for this conversation.`));
+        } else if (name === "save") {
+          const last = [...ctx.messages].reverse().find((m) => m.role === "assistant" && m.content);
+          if (!last) throw new CliError("No answer to save yet.", 2);
+          out(`Saved: ${await saveDownload(rest[0] ?? `answer-${Date.now()}.md`, String(last.content))}`);
+        } else if (name === "attach") {
+          if (!rest.length) throw new CliError("Usage: /attach <file>", 2);
+          const file = resolve(cwd, rest.join(" ").replace(/^["']|["']$/g, ""));
+          if (!file.startsWith(cwd + sep) && (await choose(`This file is outside the folder: ${file}`, [["Cancel", false, "n"], ["Attach it", true, "y"]])) !== true) continue;
+          if ((ctx.attachments ??= []).length >= 10) throw new CliError("Up to 10 attachments per message.", 2);
+          const attached = await readAttachment(file); ctx.attachments.push(attached);
+          out(c.dim(`Attached ${attached.name}. It goes with your next message.`));
+        } else if (name === "rename" || name === "hide" || name === "restore") {
+          await saveSession(ctx);
+          const id = name === "rename" ? ctx.id : rest[0] ?? (name === "hide" ? ctx.id : "");
+          const found = (await listSessions(state.projectId)).find((s) => s.id === id);
+          if (!found) throw new CliError(name === "restore" ? "Usage: /restore <id> (see /sessions archived or /sessions hidden)" : "Send a message first.", 2);
+          if (name === "rename" && !rest.length) throw new CliError("Usage: /rename <title>", 2);
+          const change = name === "rename" ? { title: rest.join(" ").slice(0, 60) } : name === "hide" ? { hidden: true } : { hidden: false, archived: false };
+          await writePrivate(join(sessionsDir(state.projectId), `${id}.json`), JSON.stringify({ ...found, ...change }));
+          if (name === "hide" && id === ctx.id) { ctx.messages = [ctx.messages[0]]; ctx.id = randomBytes(5).toString("hex"); }
+          out(c.dim(`${{ rename: "Renamed", hide: "Hidden", restore: "Restored" }[name]}.`));
+        } else if (name === "sessions") {
+          const items = (await listSessions(state.projectId)).filter((s) => (rest[0] === "hidden" ? Boolean(s.hidden) : !s.hidden && Boolean(s.archived) === (rest[0] === "archived")));
+          if (!items.length) out(c.dim("No saved conversations yet.")); else items.slice(0, 15).forEach((s) => out(`  ${s.id}  ${String(s.updatedAt).slice(0, 16)}  ${(s.title ?? s.messages.find((m) => m.role === "user")?.content ?? "").toString().slice(0, 60)}`));
         } else if (name === "resume") {
-          const saved = (await listSessions(state.projectId)).find((s) => !rest[0] || s.id === rest[0]);
+          const items = await listSessions(state.projectId);
+          const id = rest[0] ?? (items.length ? await choose("Resume", items.slice(0, 30).map((s) => [`${String(s.updatedAt).slice(0, 16)}  ${(s.messages.find((m) => m.role === "user")?.content ?? "").toString().slice(0, 50)}`, s.id])) : "");
+          if (id === null) continue;
+          const saved = items.find((s) => s.id === id);
           if (!saved) throw new CliError("No such conversation. See /sessions.", 2);
           await saveSession(ctx); ctx.id = saved.id; ctx.model = saved.model ?? ctx.model; ctx.messages = [ctx.messages[0], ...saved.messages];
           out(c.dim(`Resumed ${saved.id} (${saved.messages.length} messages).`));

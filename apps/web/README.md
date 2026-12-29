@@ -1,5 +1,7 @@
 # RawaQ AI Web Application
 
+![web-dashboard](../../docs/screenshots/web-dashboard.png)
+
 The web application uses English-only copy and a left-to-right layout. Brand assets live in `assets/` and are copied into the production build along with the web manifest. The interface supports light and dark themes and responsive layouts.
 
 ## Development

@@ -6,7 +6,6 @@ export const providerDirectory = Object.freeze([
 
 export const connectorDirectory = Object.freeze([
   Object.freeze({name:"OpenAI-compatible API",mark:"OA",category:"API protocol",status:"AVAILABLE",description:"The active generic adapter for compatible chat and model endpoints."}),
-  Object.freeze({name:"Local OpenAI-compatible API",mark:"LO",category:"Local runtime",status:"AVAILABLE",description:"The active adapter for local inference servers and self-hosted gateways."}),
   Object.freeze({name:"Native provider adapters",mark:"NP",category:"Provider SDK",status:"PARTIAL",description:"Provider-specific adapters exist for selected providers; capability and endpoint coverage varies."}),
   Object.freeze({name:"Model Context Protocol (MCP)",mark:"MCP",category:"Tool protocol",status:"AVAILABLE",description:"Project-scoped MCP server registry and controlled tool discovery/calls."}),
   Object.freeze({name:"HTTP webhooks",mark:"WH",category:"Events",status:"CATALOG",description:"Planned connector category; not presented as an active integration."}),
