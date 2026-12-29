@@ -547,7 +547,7 @@ export async function chat(args) {
             key = await choose("Agent", [["Auto — picked from what you ask", "auto"], ["No agent", "off"], ...agents.map((a) => [`${a.name} — ${a.description} (${a.source})`, a.key])]);
             if (!key) continue;
           }
-          const found = ["auto", "off"].includes(key) ? { key, name: key } : agents.find((a) => a.key === key || a.name.toLowerCase().includes(key));
+          const found = ["auto", "off"].includes(key) ? { key, name: key } : (agents.find((a) => a.key === key || a.name.toLowerCase() === key) ?? agents.find((a) => a.name.toLowerCase().includes(key)));
           if (!found) throw new CliError(`No agent called ${key}. Type /agent to choose.`, 2);
           ctx.agent = found.key; state.agents = { ...state.agents, [cwd]: found.key };
           await writePrivate(stateFile(), JSON.stringify({ ...state, model: ctx.model }));
