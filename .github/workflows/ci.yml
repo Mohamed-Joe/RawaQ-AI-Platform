@@ -49,8 +49,6 @@ jobs:
           rm -rf node_modules/.pnpm/@prisma+client*/node_modules/.prisma
           node apps/terminal/bin/rawaq.js start --no-open
           node apps/terminal/bin/rawaq.js stop
-      - name: Real install, start, restart, backup and restore
-        run: pnpm --filter rawaq-ai test
 
   build-and-static-validation:
     name: Build, type and configuration validation

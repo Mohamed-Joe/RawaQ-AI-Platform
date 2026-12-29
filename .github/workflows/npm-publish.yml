@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          PACKAGE="free-online-ai-platform"
+          PACKAGE="rawaq-ai"
           VERSION="${GITHUB_REF_NAME#v}"
           # The first stable version is owner-published after review so the
           # npm package exists before Trusted Publishing is configured.

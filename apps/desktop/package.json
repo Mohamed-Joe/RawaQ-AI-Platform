@@ -34,7 +34,7 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "com.onlinelife.freeonlineaiplatform",
+    "appId": "com.mrjoe.rawaqai",
     "productName": "RawaQ AI",
     "asar": true,
     "directories": {
