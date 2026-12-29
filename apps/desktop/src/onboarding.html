@@ -15,13 +15,14 @@
   <button class="row-btn" id="nav-settings" data-i="gear">Settings</button>
 </aside>
 <main class="pane">
-  <header><button class="ib hidden" id="expand" title="Show sidebar" aria-label="Show sidebar" data-i="panel"></button>
-    <button class="model-btn" id="model-top" aria-haspopup="listbox"></button><span class="grow"></span><span class="head-title" id="title"></span></header>
+  <header><button class="ib" id="go-back" type="button" title="Back (Alt+Left)" aria-label="Back" data-i="bleft" disabled></button><button class="ib" id="go-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" data-i="bright" disabled></button><div id="menubar" role="menubar" aria-label="Application menu"></div><button class="ib hidden" id="expand" title="Show sidebar" aria-label="Show sidebar" data-i="panel"></button>
+    <button class="model-btn" id="model-top" aria-haspopup="listbox"></button><span class="grow"></span><span class="head-title" id="title"></span><button class="ib" id="theme-toggle" type="button"></button></header>
 
   <section id="view-chat" class="view">
     <img id="mark" src="symbol.svg" alt="" draggable="false">
     <div id="log" aria-live="polite"></div>
     <div class="dock">
+      <button type="button" class="ib to-end hidden" id="to-end" title="Go to the latest message" aria-label="Go to the latest message" data-i="down"></button>
       <div id="menu" class="pop menu hidden" role="listbox"></div>
       <div id="plus-menu" class="pop hidden" role="menu"></div>
       <form id="form">
@@ -29,7 +30,7 @@
         <textarea id="input" rows="1" dir="auto" placeholder="Ask anything"></textarea>
         <div class="bar">
           <button type="button" class="ib" id="plus" title="Add files, folders, plugins and more" aria-label="Add" data-i="plus"></button>
-          <button type="button" class="chip-btn" id="model-chip"></button>
+          <button type="button" class="chip-btn" id="model-chip"></button><button type="button" class="chip-btn" id="agent-chip" title="Choose an agent and skills"></button>
           <span class="grow"></span>
           <span id="rec-time" class="hidden"></span>
           <button type="button" class="ib" id="record" title="Record audio" aria-label="Record audio" data-i="wave"></button>
@@ -53,11 +54,33 @@
     <div class="actions"><button class="btn" id="p-save">Save</button><button class="btn danger" id="p-del">Delete project</button></div><h2>Chats</h2><div id="p-chats"></div></div></section>
 
   <section id="view-settings" class="view hidden"><div class="settings"><nav id="set-nav" aria-label="Settings sections"></nav><div class="page" id="set-body"></div></div></section>
-</main></div>
+</main>
+<section id="browser" class="browser hidden" aria-label="Browser">
+  <div class="b-grip" id="b-grip" title="Drag to resize"></div>
+  <div class="b-bar">
+    <button class="ib" id="b-back" type="button" title="Back" aria-label="Back" data-i="bleft" disabled></button>
+    <button class="ib" id="b-forward" type="button" title="Forward" aria-label="Forward" data-i="bright" disabled></button>
+    <button class="ib" id="b-reload" type="button" title="Reload" aria-label="Reload" data-i="breload"></button>
+    <form id="b-form"><input id="b-url" type="text" placeholder="Address or search" aria-label="Address" dir="ltr" autocomplete="off" spellcheck="false"></form>
+    <button class="ib" id="b-out" type="button" title="Open outside" aria-label="Open outside" data-i="bout"></button>
+    <button class="ib" id="b-close" type="button" title="Close the browser" aria-label="Close the browser" data-i="x"></button>
+  </div>
+  <div class="b-tools"><span id="b-title" dir="auto">No page open</span><button class="btn" id="b-add" type="button" disabled>Add page to chat</button></div>
+  <div id="b-view"><p class="hint">Type an address above, or <b>localhost:4173</b> for the web console.</p></div>
+</section>
+<section id="panel" class="panel hidden" aria-label="Side panel"><div class="panel-head"><h2 id="panel-title"></h2><button class="ib" id="panel-close" type="button" title="Close the panel" aria-label="Close the panel" data-i="x"></button></div><div id="panel-body"></div></section>
+<nav id="rail" aria-label="Side tools">
+  <button type="button" id="rail-share" data-i="share">Share</button>
+  <button type="button" id="nav-browser" data-i="globe" aria-pressed="false">Browser</button>
+  <button type="button" id="rail-agent" data-i="agent">Agent</button>
+  <button type="button" id="rail-files" data-i="doc">Files</button>
+  <button type="button" id="rail-info" data-i="info">Details</button>
+</nav></div>
 
 <dialog id="picker"><input id="pick-q" type="search" placeholder="Search models"><div id="pick-list" role="listbox"></div></dialog>
 <dialog id="namer"><form method="dialog"><h2>New project</h2><input id="n-name" placeholder="Project name" dir="auto" required maxlength="60"><div class="actions"><button class="btn" value="no" formnovalidate>Cancel</button><button class="btn primary" value="ok">Create</button></div></form></dialog>
+<dialog id="confirm"><form method="dialog"><h2 id="c-title"></h2><p class="hint" id="c-text"></p><input id="c-input" class="hidden" dir="auto" maxlength="80" aria-label="New name"><div class="actions"><button class="btn" type="button" id="c-cancel">Cancel</button><button class="btn primary" id="c-ok" value="ok">OK</button></div></form></dialog>
 <dialog id="welcome"><form method="dialog"><h2>Welcome to RawaQ AI Platform</h2><p class="hint" id="w-version"></p><p>A free-models assistant on your own computer: chat, files, projects and voice from one box.</p><p><b>Before you start:</b> answers can be wrong, so check the important ones. Text and files you share are sent to the model provider that answers. Never type keys or passwords into the chat.</p><div class="actions"><button class="btn primary">I understand</button></div></form></dialog>
 <input type="file" id="f-media" accept="image/*,video/*,audio/*" multiple hidden>
-<input type="file" id="f-doc" accept=".txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.css,.js,.ts,.jsx,.tsx,.py,.java,.c,.h,.cpp,.cs,.go,.rs,.php,.rb,.sh,.sql,.yaml,.yml,.toml,.log,.docx" multiple hidden>
-<script src="onboarding.js"></script></body></html>
+<input type="file" id="f-doc" multiple hidden>
+<script src="onboarding.js"></script><script src="workbench.js"></script></body></html>

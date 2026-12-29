@@ -17,9 +17,11 @@ database, model provider, or execution environment.
 7. Never allow agents to bypass permissions or user instructions.
 8. Never connect agents directly to model providers.
 9. All provider communication must pass through the approved gateway.
-10. Free models only. There is no paid section: a model that is paid, or not proven free, is
-    never called, and a model a provider asks payment for is taken out of use. Never add paid
-    execution, prices or spending without the owner's approval.
+10. Free and paid are two strictly separate sections (owner decision, 2026-12-29). Paid is off by
+    default and runs only when paid models are enabled, spending is authorized, a positive monthly
+    limit is set and the owner entered the price. A request names its tier (`paid:` or `/image`,
+    `/video`); a FREE request or `auto` never reaches a paid model. Paid models are never probed or
+    verified automatically, and each paid run is recorded against the monthly limit.
 11. Verify current pricing and licensing before enabling any service (never assume a model is free).
 12. Every component needs explicit acceptance criteria.
 13. Run the available build, type, dependency, and security validations after each implementation task. The owner has explicitly removed automated test files and suites; do not recreate them without approval, and document the resulting regression risk.

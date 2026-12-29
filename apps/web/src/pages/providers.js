@@ -1,4 +1,5 @@
 // Providers: one card per API-key provider. Connected providers show a green status, the rest red.
+import { mountFlow } from "../flow.js";
 import { catalog } from "../provider-catalog.js";
 import { connectProvider, customPreset, ensureConnectionsAllowed, isConnected } from "../provider-connect-flow.js";
 import { generatedMark } from "../provider-identity.js";
@@ -12,7 +13,7 @@ export async function renderProviders() {
   let saved = [];
   try { saved = (await apiRequest("/api/v1/providers")).items; } catch { /* cards still open */ }
   const builtIn = catalog();
-  const presets = [...builtIn, ...saved.filter((p) => !p.providerType?.startsWith("LOCAL_") && !builtIn.some((b) => b.key === p.key)).map((p) => customPreset({ key: p.key, name: p.displayName || p.name || p.key, baseUrl: p.baseUrl }))];
+  const presets = [...builtIn, ...saved.filter((p) => !p.key.endsWith("-paid") && !p.providerType?.startsWith("LOCAL_") && !builtIn.some((b) => b.key === p.key)).map((p) => customPreset({ key: p.key, name: p.displayName || p.name || p.key, baseUrl: p.baseUrl }))];
   if (!section.isConnected) return;
   const byKey = new Map(saved.map((p) => [p.key, p]));
   const ordered = [...presets].sort((a, b) => Number(isConnected(byKey.get(b.key))) - Number(isConnected(byKey.get(a.key))));
@@ -38,6 +39,7 @@ export async function renderProviders() {
       <input name="baseUrl" type="url" placeholder="API address, for example https://host/v1" aria-label="API address" required/>
       <input name="apiKey" type="password" autocomplete="off" placeholder="API key" aria-label="API key" required/>
       <button class="primary-button" type="submit">Connect</button><p class="pd-msg" role="status"></p></form></details>`;
+  void mountFlow(section);
   section.querySelector("#pv-custom form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.currentTarget, button = form.querySelector("button"), msg = form.querySelector(".pd-msg");

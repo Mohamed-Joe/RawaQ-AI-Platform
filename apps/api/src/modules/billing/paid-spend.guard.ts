@@ -28,9 +28,12 @@ export function assertSpendAllowed(policy: SpendPolicy, spent: number, pending: 
   if (spent + pending + worstCaseCost > policy.monthlyLimit) throw new Error("PAID_LIMIT_EXCEEDED");
 }
 
+// Shared by chat and media guards, so both count against the same remainder.
+const inFlight = new Map<string, number>();
+
 /** Limit per workspace and UTC month: recorded cost plus calls still in flight in this process. */
 export class PrismaPaidSpendGuard implements PaidSpendGuard {
-  private readonly pending = new Map<string, number>();
+  private readonly pending = inFlight;
 
   async reserve(scope: ProviderRequestScope, worstCaseCost: number): Promise<() => void> {
     const now = new Date();

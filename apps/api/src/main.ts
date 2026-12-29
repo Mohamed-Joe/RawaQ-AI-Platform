@@ -2,8 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { ProviderConnectService } from "./modules/providers/provider-connect.service";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z, ZodError } from "zod";
-import { GitHubIntegrationService } from "./modules/integrations/github.service";
-import { AccountLinkService, SERVICE_KEYS, type ServiceKey } from "./modules/integrations/account-link.service";
+import { OAuthLinkService, SERVICE_KEYS, type ServiceKey } from "./modules/integrations/oauth-link.service";
 import { Prisma } from "@prisma/client";
 import { prisma, disconnectDatabase } from "./infrastructure/database/prisma";
 import { authenticateRequest, readCookie } from "./middleware/authentication.middleware";
@@ -16,6 +15,7 @@ import { createProviderRuntime } from "./modules/providers/provider-runtime";
 import { GatewayApiKeyService } from "./modules/gateway-keys/gateway-api-key.service";
 import { handleCompat } from "./modules/compat/compat-gateway";
 import { modelTier } from "./modules/providers/model-tier";
+import { MediaService } from "./modules/media/media.service";
 import { PrismaModelRepository } from "./modules/model-intelligence/prisma-model.repository";
 import { AuthorizationService } from "./modules/authorization/authorization.service";
 import { AgentRegistryService } from "./modules/agents/agent-registry.service";
@@ -43,8 +43,7 @@ const projects = new ProjectService();
 const tasks = new TasksService();
 const providerRuntime = createProviderRuntime();
 const providers = providerRuntime.management;
-const githubLink = new GitHubIntegrationService();
-const accountLinks = new AccountLinkService();
+const accountLinks = new OAuthLinkService();
 const providerConnect = new ProviderConnectService(providers);
 const modelRepository = new PrismaModelRepository();
 const modelSelection = providerRuntime.modelSelection;
@@ -52,6 +51,7 @@ const providerRouter = providerRuntime.router;
 const gatewayKeys = new GatewayApiKeyService();
 const compatModels = new PrismaModelRepository();
 const authorization = new AuthorizationService();
+const media = new MediaService();
 const agentRepository = new PrismaAgentRepository();
 const catalogService = new CatalogService();
 const approvalDecisions = new ApprovalDecisionService();
@@ -166,7 +166,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     PROVIDER_CONNECT_UNAVAILABLE: 404, PROVIDER_CONNECT_STATE_INVALID: 400, PROVIDER_CONNECT_BUSY: 429, PROVIDER_CONNECT_REJECTED: 502,
     AGENT_NOT_FOUND: 404, AGENT_VERSION_NOT_FOUND: 404, AGENT_NOT_AVAILABLE: 404,
     PROJECT_KEY_ALREADY_EXISTS: 409, AGENT_KEY_ALREADY_EXISTS: 409,
-    CATALOG_KEY_EXISTS: 409, CATALOG_KEY_RESERVED: 409, CATALOG_LIMIT_REACHED: 409, CATALOG_ENTRY_NOT_FOUND: 404, ROLE_SKILL_UNKNOWN: 400,
+    CATALOG_KEY_EXISTS: 409, CATALOG_KEY_RESERVED: 409, CATALOG_LIMIT_REACHED: 409, CATALOG_ENTRY_NOT_FOUND: 404, CATALOG_KEY_MISMATCH: 400, ROLE_SKILL_UNKNOWN: 400,
     AGENT_ROLE_REQUIRED: 400, AGENT_ROLE_UNKNOWN: 400, AGENT_TOOL_NOT_GRANTED: 400, AGENT_GOVERNANCE_UNAVAILABLE: 503, APPROVAL_NOT_PENDING: 409, ACTION_DENIED: 403, GOVERNANCE_UNAVAILABLE: 503, AGENT_ROLE_RESERVED: 400, PLAN_INVALID: 422, PLAN_PARTIALLY_CREATED: 500, CONFIRMATION_REQUIRED: 400,
     INVALID_CREDENTIALS: 401, "Invalid credentials": 401, CSRF_ORIGIN_REJECTED: 403, CSRF_VALIDATION_FAILED: 403,
     PASSWORD_CHANGE_REQUIRED: 403, CURRENT_PASSWORD_INVALID: 400, PASSWORD_POLICY_REJECTED: 400,
@@ -179,7 +179,8 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     LAST_PLATFORM_OWNER: 409, SELF_DEACTIVATION_DENIED: 409,
     "Password must contain at least 12 characters": 400,
     ANONYMOUS_AUTH_LOCAL_ONLY: 400, PROVIDER_API_KEY_REQUIRED: 400, PROVIDER_TYPE_UNSUPPORTED: 400, PROJECT_REQUIRED: 409, PAID_MODELS_DISABLED: 403, PAID_SPENDING_NOT_AUTHORIZED: 403, PAID_LIMIT_REQUIRED: 409, PAID_LIMIT_EXCEEDED: 429, PAID_PRICE_REQUIRED: 409, MODEL_NOT_IN_PAID_TIER: 409,
-    PROVIDER_API_KEY_INVALID: 400,
+    MEDIA_REQUEST_INVALID: 400, MEDIA_MODEL_NOT_FOUND: 404, MEDIA_PROVIDER_UNSUPPORTED: 409, MEDIA_PROVIDER_REJECTED: 502, MEDIA_GENERATION_FAILED: 502,
+    PROVIDER_API_KEY_INVALID: 400, PAID_PROVIDER_NOT_ALLOWED: 403,
     PROVIDER_BLOCKED_BY_FREE_ONLY_POLICY: 409,
     PROVIDER_QUOTA_ENFORCEMENT_UNAVAILABLE: 409,
     PROVIDER_NOT_ACTIVE: 409, PROVIDER_OPERATION_UNSUPPORTED: 409, PROVIDER_SCOPE_REQUIRED: 400,
@@ -383,9 +384,15 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     },
     execute: (raw, scope) => providerRouter.execute(raw, scope),
     stream: (raw, scope, signal) => providerRouter.stream(raw, scope, signal),
-    listModels: async (principal) => (await compatModels.listAvailable({ tenantId: principal.tenantId, projectId: principal.projectId }))
-      .filter((model) => model.enabled && model.availability === "AVAILABLE" && modelTier(model) === "FREE")
-      .map((model) => ({ providerKey: model.providerKey, key: model.key })),
+    listModels: async (principal) => {
+      // Paid models are listed only while the owner has switched them on, and are named "paid:..." so a request must ask for them.
+      const paidOn = (await withTenantTransaction({ tenantId: principal.tenantId, userId: principal.userId }, (tx) => tx.globalModelPolicy.findUnique({ where: { id: 1 } })))?.paidModelsEnabled === true;
+      return (await compatModels.listAvailable({ tenantId: principal.tenantId, projectId: principal.projectId }))
+        .filter((model) => model.enabled && model.availability === "AVAILABLE" && (modelTier(model) === "FREE" || (paidOn && modelTier(model) === "PAID")))
+        .sort((a, b) => Number(modelTier(a) === "PAID") - Number(modelTier(b) === "PAID"))
+        .map((model) => ({ providerKey: model.providerKey, key: model.key, paid: modelTier(model) === "PAID" }));
+    },
+    media: (principal, raw) => media.generate(principal, raw),
     readJson: (incoming) => readJson(incoming),
   })) return;
   if ((path === "/openapi.json" || path === "/api/v1/openapi.json") && method === "GET") {
@@ -393,6 +400,14 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     return;
   }
 
+  const oauthCallback = path.match(/^\/oauth\/callback\/([a-z]+)$/);
+  if (oauthCallback && method === "GET" && SERVICE_KEYS.includes(oauthCallback[1] as ServiceKey)) {
+    const key = oauthCallback[1] as ServiceKey;
+    const query = new URL(request.url ?? "/", "http://localhost").searchParams;
+    const ok = await accountLinks.finish(key, query.get("state") ?? "", query.get("code") ?? "").then(() => true, () => false);
+    response.writeHead(302, { Location: `${process.env.WEB_ORIGIN ?? "http://127.0.0.1:4173"}/integrations?${ok ? "linked" : "failed"}=${key}`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+    response.end(); return;
+  }
   if (path === "/api/v1/auth/csrf" && method === "GET") {
     const csrfToken = randomBytes(32).toString("base64url");
     const cookie = readCookie(request, "rawaq_session");
@@ -804,6 +819,10 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     send(response, 200, project, requestId);
     return;
   }
+  if (projectMatch && method === "PATCH") {
+    send(response, 200, await projects.update(actor, projectMatch[1]!, await readJson(request)), requestId);
+    return;
+  }
   const taskMatch = path.match(/^\/api\/v1\/projects\/([a-zA-Z0-9_-]+)\/tasks$/);
   if (taskMatch && method === "GET") {
     send(response, 200, { items: await tasks.list(actor, taskMatch[1]!) }, requestId);
@@ -841,19 +860,15 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     send(response, 200, await providers.getFreeLLMAPIUsage(actor, providerUsageMatch[1]!), requestId);
     return;
   }
-  if (path === "/api/v1/integrations/github") {
-    if (method === "GET") { send(response, 200, await githubLink.status(actor), requestId); return; }
-    if (method === "POST") { const input = z.object({ token: z.string().min(10).max(512) }).strict().parse(await readJson(request)); send(response, 200, await githubLink.connect(actor, input.token), requestId); return; }
-    if (method === "DELETE") { send(response, 200, await githubLink.disconnect(actor), requestId); return; }
-  }
-  if (path === "/api/v1/integrations/github/repositories" && method === "GET") { send(response, 200, { items: await githubLink.repositories(actor) }, requestId); return; }
-  const linkMatch = path.match(/^\/api\/v1\/integrations\/([a-z]+)$/);
+  if (path === "/api/v1/integrations" && method === "GET") { await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage"); send(response, 200, await accountLinks.list(actor), requestId); return; }
+  const linkMatch = path.match(/^\/api\/v1\/integrations\/([a-z]+)(\/app|\/start|\/resources)?$/);
   if (linkMatch && SERVICE_KEYS.includes(linkMatch[1] as ServiceKey)) {
     const key = linkMatch[1] as ServiceKey;
     await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage");
-    if (method === "GET") { send(response, 200, await accountLinks.status(actor, key), requestId); return; }
-    if (method === "POST") { const input = z.object({ token: z.string().min(10).max(512) }).strict().parse(await readJson(request)); send(response, 200, await accountLinks.connect(actor, key, input.token), requestId); return; }
-    if (method === "DELETE") { send(response, 200, await accountLinks.disconnect(actor, key), requestId); return; }
+    if (linkMatch[2] === "/resources" && method === "GET") { send(response, 200, await accountLinks.resources(actor, key), requestId); return; }
+    if (linkMatch[2] === "/app" && method === "POST") { const input = z.object({ clientId: z.string().trim().min(3).max(200), clientSecret: z.string().trim().min(3).max(300).optional() }).strict().parse(await readJson(request)); send(response, 200, await accountLinks.saveApp(actor, key, input), requestId); return; }
+    if (linkMatch[2] === "/start" && method === "POST") { send(response, 200, await accountLinks.start(actor, key), requestId); return; }
+    if (!linkMatch[2] && method === "DELETE") { send(response, 200, await accountLinks.disconnect(actor, key), requestId); return; }
   }
   const verifyMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/verify$/);
   if (verifyMatch && method === "POST") {
@@ -921,6 +936,15 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     send(response, 200, { items: await modelRepository.listAvailable({ tenantId: actor.tenantId, projectId: actor.projectId }) }, requestId);
     return;
   }
+  if (path === "/api/v1/media/models" && method === "GET") {
+    await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage");
+    send(response, 200, { items: await media.list(actor.tenantId) }, requestId);
+    return;
+  }
+  if (path === "/api/v1/media/models" && method === "PUT") {
+    send(response, 200, await media.saveModel(actor, await readJson(request)), requestId);
+    return;
+  }
   if (path === "/api/v1/model-policies" && method === "GET") {
     send(response, 200, await providers.getModelAvailabilityPolicy(actor), requestId);
     return;
@@ -972,6 +996,12 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     await authorization.assertPermission(actor.tenantId, actor.userId, "agent.manage");
     const kind = ({ skills: "SKILL", roles: "ROLE", plugins: "PLUGIN" } as const)[catalogItemMatch[1] as "skills" | "roles" | "plugins"];
     const key = catalogItemMatch[2]!;
+    if (!catalogItemMatch[3] && method === "PUT" && kind === "SKILL") {
+      const result = await catalogService.updateSkill(actor, key, await readJson(request));
+      await audit.record({ tenantId: actor.tenantId, actorUserId: actor.userId, action: "CATALOG_SKILL_UPDATED", resourceType: "catalog_entry", resourceId: key });
+      send(response, 200, result, requestId);
+      return;
+    }
     if (!catalogItemMatch[3] && method === "DELETE") {
       await catalogService.remove(actor, kind, key);
       await audit.record({ tenantId: actor.tenantId, actorUserId: actor.userId, action: `CATALOG_${kind}_REMOVED`, resourceType: "catalog_entry", resourceId: key });

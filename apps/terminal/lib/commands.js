@@ -521,6 +521,7 @@ DATA AND VERSIONS
 CATALOG (platform running and 'rawaq login' done)
   skills    list | actions | add --file F | enable|disable|remove KEY
   roles     list | add --file F | enable|disable|remove KEY
+  integrations   linked platforms and their connection state
   plugins   list | install --file F | enable|disable|remove KEY   (declarative JSON only, installed disabled)
   agents    list | add --key K --name N --role R[,R] --instructions T | activate ID VERSION | disable ID
   providers list|show|add|key|test|discover|enable|disable|remove [provider] [--json]

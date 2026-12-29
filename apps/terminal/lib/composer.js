@@ -1,13 +1,12 @@
-// The message box at the bottom of the chat: a shaded field with the status line, the command list and shortcuts under it.
-import { c } from "./ui.js";
+// The message box at the bottom of the chat: a framed field with the command list, shortcuts and status line under it.
+import { c, columns, fit, frameWidth, pad, visible } from "./ui.js";
 
-const SHADE = "\x1b[48;5;237m";
 const SHORTCUTS = ["Enter send", "Ctrl+J or \\ then Enter: new line", "/ commands", "Tab complete", "↑↓ earlier messages", "Ctrl+U clear", "Esc stop a reply", "Ctrl+C twice: leave"];
 const MAX_INPUT_ROWS = 6, MENU_ROWS = 6;
 
-const cells = (ch) => (/[\p{M}\u200b-\u200f]/u.test(ch) ? 0 : /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]|\p{Extended_Pictographic}/u.test(ch) ? 2 : 1);
-const length = (text) => [...text].reduce((n, ch) => n + cells(ch), 0);
-const cut = (text, max) => { let out = "", n = 0; for (const ch of text) { n += cells(ch); if (n > max) break; out += ch; } return out; };
+const cells = (ch) => visible(ch);
+const length = visible;
+const cut = fit;
 
 /** Splits the text into screen rows and says where the cursor lands. */
 function layout(chars, cursor, width) {
@@ -22,13 +21,6 @@ function layout(chars, cursor, width) {
   return { rows, at };
 }
 
-/** The opening card: name, version, model and folder. */
-export function card(lines) {
-  const inner = Math.min(Math.max(...lines.map((l) => length(l))) + 2, (process.stdout.columns ?? 80) - 4);
-  const row = (line) => { const text = cut(line, inner - 2); return `${c.dim("│")} ${text}${" ".repeat(inner - 2 - length(text))} ${c.dim("│")}`; };
-  return [c.dim(`╭${"─".repeat(inner)}╮`), ...lines.map(row), c.dim(`╰${"─".repeat(inner)}╯`)].join("\n");
-}
-
 /** Reads one message. Resolves to the text, or null when the user leaves. */
 export function compose({ history, hits, status }) {
   const { stdin, stdout } = process;
@@ -41,23 +33,31 @@ export function compose({ history, hits, status }) {
     const set = (value) => { chars = [...value]; cursor = chars.length; sel = 0; };
     const erase = () => stdout.write(`${above ? `\x1b[${above}A` : ""}\r\x1b[J`);
     const draw = () => {
-      const columns = stdout.columns ?? 80, width = Math.max(columns - 1, 20);
-      const { rows, at } = layout(chars, cursor, width - 4);
+      const width = frameWidth(), inner = width - 2, room = inner - 4;
+      const { rows, at } = layout(chars, cursor, room);
       const first = Math.max(0, at[0] - MAX_INPUT_ROWS + 1), shown = rows.slice(first, first + MAX_INPUT_ROWS);
-      const shade = (body, used) => `${SHADE}${body}${" ".repeat(Math.max(width - used, 0))}\x1b[0m`;
+      const side = c.accent("│");
+      const boxed = (mark, body) => `${side} ${mark} ${pad(body, room)} ${side}`;
       const field = chars.length
-        ? shown.map((row, i) => shade(`${i + first ? "  " : "› "}${row}`, 2 + length(row)))
-        : [shade(`› \x1b[2mAsk RawaQ to do anything\x1b[22m`, 26)];
+        ? shown.map((row, i) => boxed(i + first ? " " : c.accent("›"), row))
+        : [boxed(c.accent("›"), c.dim("Ask RawaQ to do anything"))];
       const found = hits(text());
       sel = Math.min(sel, Math.max(found.length - 1, 0));
       const top = Math.max(0, sel - MENU_ROWS + 1);
+      const name = Math.max(...found.map(([n]) => n.length), 0) + 2;
+      const hint = armed ? "Press Ctrl+C again to leave" : "? shortcuts · / commands";
+      const state = status();
+      const footer = visible(hint) + visible(state) + 4 <= width
+        ? [c.dim(`  ${pad(hint, width - visible(state) - 4)}  ${state}`)]
+        : [c.dim(fit(`  ${hint}`, width)), c.dim(fit(`  ${state}`, width))];
       const under = found.length
-        ? found.slice(top, top + MENU_ROWS).map(([n, d], i) => { const label = cut(`${n.padEnd(12)} ${d}`, width - 3); return top + i === sel ? c.accent(`› ${c.bold(label)}`) : c.dim(`  ${label}`); })
-        : [...(help ? SHORTCUTS.map((s) => c.dim(`  ${cut(s, width - 3)}`)) : []), c.dim(`  ${cut(status(), width - 3)}`), c.dim(`  ${cut(armed ? "Press Ctrl+C again to leave" : "? for shortcuts · / for commands", width - 3)}`)];
-      const block = [shade("", 0), ...field, shade("", 0), ...under];
+        ? [...found.slice(top, top + MENU_ROWS).map(([n, d], i) => { const chosen = top + i === sel; const line = fit(`${n.padEnd(name)}${d}`, width - 3); return chosen ? `${c.accent("❯")} ${c.bold(c.accent(line))}` : `  ${line.slice(0, name)}${c.dim(line.slice(name))}`; }),
+          c.dim(fit(`  ${sel + 1}/${found.length} · ↑↓ choose · Tab complete · Enter run · Esc close`, width))]
+        : [...(help ? SHORTCUTS.map((s) => c.dim(`  ${fit(s, width - 3)}`)) : []), ...footer];
+      const block = [c.accent(`╭${"─".repeat(inner)}╮`), ...field, c.accent(`╰${"─".repeat(inner)}╯`), ...under];
       erase();
       above = 1 + at[0] - first;
-      stdout.write(`${block.join("\n")}\x1b[${block.length - 1 - above}A\r\x1b[${2 + at[1]}C`);
+      stdout.write(`${block.join("\n")}\x1b[${block.length - 1 - above}A\r\x1b[${4 + at[1]}C`);
     };
     const finish = (value) => {
       erase();

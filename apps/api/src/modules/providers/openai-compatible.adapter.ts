@@ -78,6 +78,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
 
     if (request.operation === "CHAT" || request.operation === "STRUCTURED") {
       if (!request.messages?.length) throw new Error("PROVIDER_MESSAGES_REQUIRED");
+      if (this.usesResponses(request.model)) return this.respond(request, credential);
       const parameters = { ...request.parameters };
       if (request.operation === "STRUCTURED" && parameters.response_format === undefined) {
         parameters.response_format = { type: "json_object" };
@@ -122,6 +123,23 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     throw new Error("PROVIDER_OPERATION_UNSUPPORTED");
   }
 
+  /** Anthropic's model list wants its own key header; its chat route accepts the bearer token. */
+  private authHeaders(credential: string): Record<string, string> {
+    return this.baseUrl.hostname === "api.anthropic.com"
+      ? { authorization: `Bearer ${credential}`, "x-api-key": credential, "anthropic-version": "2023-06-01" }
+      : { authorization: `Bearer ${credential}` };
+  }
+
+  /** OpenAI serves its Codex and "pro" models only on the Responses API. */
+  private usesResponses(model: string): boolean {
+    return this.baseUrl.hostname === "api.openai.com" && /codex|-pro(?:-|$)/i.test(model);
+  }
+
+  private async respond(request: ProviderExecutionRequest, credential: string): Promise<ProviderExecutionResult> {
+    const envelope = await this.request("responses", responsesBody(request), credential, request.signal);
+    return readResponses(envelope.payload);
+  }
+
   supports(operation: string): boolean {
     return this.operations.has(operation);
   }
@@ -130,6 +148,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     if (this.options.authenticationType !== "NONE" && !credential.trim()) throw new Error("PROVIDER_CREDENTIAL_MISSING");
     if (request.operation !== "CHAT") throw new Error("PROVIDER_OPERATION_UNSUPPORTED");
     if (!request.messages?.length) throw new Error("PROVIDER_MESSAGES_REQUIRED");
+    if (this.usesResponses(request.model)) return replay(await this.respond(request, credential));
     const body = { ...chatBody(request, { ...request.parameters }), stream: true, stream_options: { include_usage: true } };
     const url = new URL(`${this.baseUrl.toString().replace(/\/$/, "")}/chat/completions`);
     let destination: string;
@@ -141,7 +160,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     }
     const headers = {
       ...this.options.customHeaders,
-      ...(this.options.authenticationType === "NONE" ? {} : { authorization: `Bearer ${credential}` }),
+      ...(this.options.authenticationType === "NONE" ? {} : this.authHeaders(credential)),
       "content-type": "application/json",
       accept: "text/event-stream",
     };
@@ -212,7 +231,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     }
     const headers = {
       ...this.options.customHeaders,
-      ...(this.options.authenticationType === "NONE" ? {} : { authorization: `Bearer ${credential}` }),
+      ...(this.options.authenticationType === "NONE" ? {} : this.authHeaders(credential)),
       ...(method === "POST" ? { "content-type": "application/json" } : {}),
     };
     const timeoutSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]) : AbortSignal.timeout(this.timeoutMs);
@@ -326,6 +345,55 @@ function chatBody(request: ProviderExecutionRequest, parameters: Record<string, 
       ...(request.toolChoice ? { tool_choice: toWireToolChoice(request.toolChoice) } : {}),
     } : {}),
   };
+}
+
+function responsesBody(request: ProviderExecutionRequest): Record<string, unknown> {
+  const input: unknown[] = [];
+  for (const message of request.messages ?? []) {
+    const wire = toWireMessage(message);
+    if (wire.role === "tool") { input.push({ type: "function_call_output", call_id: wire.tool_call_id, output: String(wire.content ?? "") }); continue; }
+    const parts = typeof wire.content === "string" ? wire.content : array(wire.content).map((part) => {
+      const item = object(part);
+      return item.type === "image_url" ? { type: "input_image", image_url: object(item.image_url).url } : { type: wire.role === "assistant" ? "output_text" : "input_text", text: item.text };
+    });
+    if (parts && parts.length) input.push({ role: wire.role, content: parts });
+    for (const raw of array(wire.tool_calls)) {
+      const call = object(raw), fn = object(call.function);
+      input.push({ type: "function_call", call_id: call.id, name: fn.name, arguments: fn.arguments });
+    }
+  }
+  const limit = request.parameters.max_completion_tokens ?? request.parameters.max_tokens;
+  return {
+    model: request.model, input, store: false,
+    ...(typeof limit === "number" ? { max_output_tokens: limit } : {}),
+    ...(request.tools?.length ? { tools: request.tools.map((tool) => ({ type: "function", name: tool.name, ...(tool.description ? { description: tool.description } : {}), parameters: tool.parameters })) } : {}),
+  };
+}
+
+function readResponses(response: Record<string, unknown>): ProviderExecutionResult {
+  let text = "";
+  const toolCalls: ToolCall[] = [];
+  for (const raw of array(response.output)) {
+    const item = object(raw);
+    if (item.type === "function_call" && typeof item.name === "string" && TOOL_NAME.test(item.name)) toolCalls.push({ id: String(item.call_id), name: item.name, arguments: String(item.arguments ?? "") });
+    if (item.type === "message") for (const part of array(item.content)) { const value = object(part).text; if (typeof value === "string") text += value; }
+  }
+  const usage = object(response.usage);
+  const counts = numericUsage({ prompt_tokens: usage.input_tokens, completion_tokens: usage.output_tokens, total_tokens: usage.total_tokens });
+  return {
+    output: text,
+    ...(toolCalls.length ? { toolCalls } : {}),
+    ...(typeof response.id === "string" ? { providerRequestId: response.id } : {}),
+    finishReason: toolCalls.length ? "tool_calls" : "stop",
+    ...(counts ? { usage: counts } : {}),
+  };
+}
+
+/** A whole answer delivered in the shape of a stream. */
+async function* replay(result: ProviderExecutionResult): AsyncGenerator<ProviderStreamEvent, void> {
+  if (typeof result.output === "string" && result.output) yield { type: "text", text: result.output };
+  for (const [index, call] of (result.toolCalls ?? []).entries()) yield { type: "toolCallDelta", index, id: call.id, name: call.name, arguments: call.arguments };
+  yield { type: "done", ...(result.finishReason ? { finishReason: result.finishReason } : {}), ...(result.usage ? { usage: result.usage } : {}) };
 }
 
 const TOOL_NAME = /^[a-zA-Z0-9_.-]{1,64}$/;

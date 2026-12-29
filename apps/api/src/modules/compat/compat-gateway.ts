@@ -22,7 +22,8 @@ export interface CompatDeps {
     providerKey: string;
     modelKey: string;
   }>;
-  listModels(principal: CompatPrincipal): Promise<Array<{ providerKey: string | undefined; key: string }>>;
+  listModels(principal: CompatPrincipal): Promise<Array<{ providerKey: string | undefined; key: string; paid?: boolean }>>;
+  media(principal: CompatPrincipal, raw: unknown): Promise<unknown>;
   readJson(request: IncomingMessage): Promise<unknown>;
 }
 
@@ -31,7 +32,8 @@ const STATUS: Record<string, number> = {
   FREE_QUOTA_EXCEEDED: 429, PAID_MODELS_DISABLED: 403, PAID_SPENDING_NOT_AUTHORIZED: 403, PAID_LIMIT_REQUIRED: 409, PAID_LIMIT_EXCEEDED: 429, PROVIDER_STREAM_TRUNCATED: 502, PROVIDER_RESPONSE_INVALID: 502, PROVIDER_RESPONSE_TOO_LARGE: 502, PROVIDER_CANCELLED: 499, PROVIDER_RATE_LIMITED: 429, PROVIDER_ACCOUNT_CREDIT_REQUIRED: 503, NO_COMPATIBLE_MODEL: 404,
   MODEL_NOT_AVAILABLE: 404, PROVIDER_NOT_FOUND: 404, INVALID_JSON: 400, CONTENT_TYPE_JSON_REQUIRED: 415,
   REQUEST_BODY_TOO_LARGE: 413, PROVIDER_TIMEOUT: 504, PROVIDER_NETWORK_ERROR: 502, PROVIDER_UPSTREAM_UNAVAILABLE: 502,
-  MODEL_OUTPUT_LIMIT_EXCEEDED: 400,
+  MODEL_OUTPUT_LIMIT_EXCEEDED: 400, MEDIA_REQUEST_INVALID: 400, MEDIA_MODEL_NOT_FOUND: 404, MEDIA_PROVIDER_UNSUPPORTED: 409,
+  MEDIA_PROVIDER_REJECTED: 502, MEDIA_GENERATION_FAILED: 502, PROVIDER_AUTHENTICATION_FAILED: 502, PAID_PRICE_REQUIRED: 409,
 };
 
 function toCompatError(error: unknown): CompatError {
@@ -55,9 +57,9 @@ function sendJson(response: ServerResponse, status: number, body: unknown, reque
   response.end(JSON.stringify(body));
 }
 
-// "auto" looks at what was asked: code and long or analytical requests go to the best model,
+// "auto" looks at what was asked: code, documents and long or analytical requests go to the best model,
 // short chat goes to the fastest one. A model or mode named by the caller is never overridden.
-const HEAVY = /```|\b(code|bug|error|function|refactor|debug|analy[sz]e|explain|design|plan|review)\b|كود|برمج|خطأ|اخطاء|حلل|تحليل|اشرح|صمم|خطة|راجع/i;
+const HEAVY = /```|\b(code|bug|error|function|refactor|debug|analy[sz]e|explain|design|plan|review|compare|sql|api|database|security|deploy|test|calculate|summar\w+|translate)\b|--- (File|Folder|Web page)\b|كود|برمج|خطأ|اخطاء|حلل|تحليل|اشرح|صمم|خطة|راجع|قارن|لخص|ترجم|احسب|قاعدة بيانات/i;
 
 export function autoSelection(selection: CompatChat["selection"], messages: CompatChat["messages"]) {
   const asked = selection as Record<string, unknown>;
@@ -149,7 +151,8 @@ export async function handleCompat(
   const isOpenAI = path === "/v1/chat/completions" && method === "POST";
   const isAnthropic = path === "/v1/messages" && method === "POST";
   const isResponses = path === "/v1/responses" && method === "POST";
-  if (!isModels && !isOpenAI && !isAnthropic && !isResponses) return false;
+  const isMedia = path === "/v1/media/generations" && method === "POST";
+  if (!isModels && !isOpenAI && !isAnthropic && !isResponses && !isMedia) return false;
   const anthropicDialect = isAnthropic || request.headers["anthropic-version"] !== undefined;
   try {
     const principal = await deps.authenticate(presentedKey(request) ?? "");
@@ -162,8 +165,13 @@ export async function handleCompat(
       sendJson(response, 200, {
         object: "list",
         data: [{ id: "auto", object: "model", created, owned_by: "rawaq-ai" },
-          ...models.map((model) => ({ id: model.providerKey ? `${model.providerKey}/${model.key}` : model.key, object: "model", created, owned_by: model.providerKey ?? "unknown" }))],
+          ...models.map((model) => ({ id: `${model.paid ? "paid:" : ""}${model.providerKey ? `${model.providerKey}/${model.key}` : model.key}`, object: "model", created, owned_by: model.providerKey ?? "unknown" }))],
       }, requestId);
+      return true;
+    }
+
+    if (isMedia) {
+      sendJson(response, 200, await deps.media(principal, await deps.readJson(request)), requestId);
       return true;
     }
 

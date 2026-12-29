@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, ipcMain, screen, shell, session } = require("electron");
+const { app, BrowserWindow, Menu, WebContentsView, dialog, ipcMain, screen, shell, session } = require("electron");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
 const { promisify } = require("node:util");
@@ -9,7 +9,6 @@ const execFileAsync = promisify(execFile);
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { access, mkdir, readFile, writeFile, rename, readdir, stat } = require("node:fs/promises");
-const { inflateRawSync } = require("node:zlib");
 
 let serviceOrigin = null;
 let mainWindow;
@@ -166,7 +165,7 @@ function createWindow() {
   const area = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
     width: Math.min(1440, area.width), height: Math.min(940, area.height), minWidth: Math.min(760, area.width), minHeight: Math.min(520, area.height),
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     title: "RawaQ AI Platform", icon: path.join(__dirname, "icon.png"), backgroundColor: "#212121", show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -185,6 +184,7 @@ function createWindow() {
     if (!allowed) event.preventDefault();
   });
   mainWindow.once("ready-to-show", () => { mainWindow.maximize(); mainWindow.show(); });
+  mainWindow.setMenuBarVisibility(false);
   mainWindow.loadFile(path.join(__dirname, "onboarding.html"));
   mainWindow.on("closed", () => { mainWindow = null; });
 }
@@ -301,7 +301,13 @@ ipcMain.handle("chat:send", async (event, payload) => {
   if (!chatState) await chatInit();
   const messages = Array.isArray(payload?.messages) ? payload.messages.slice(-40).map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: messageContent(m.content) })) : [];
   const model = typeof payload?.model === "string" && payload.model ? payload.model : "auto";
-  const system = typeof payload?.system === "string" ? payload.system.trim().slice(0, 8000) : "";
+  let system = typeof payload?.system === "string" ? payload.system.trim().slice(0, 24000) : "";
+  if (payload?.folder && (await trustedFolders()).includes(payload.folder)) {
+    const project = await readFolder(payload.folder);
+    const summary = await sharedModule("project.js").then(async (m) => m.describeProject(await m.profileProject(payload.folder))).catch(() => "");
+    if (summary) system += `\n${summary}`;
+    if (project.files) system += `\nFiles of the project folder ${project.name}:\n${project.text}`;
+  }
   messages.unshift({ role: "system", content: `You are the RawaQ AI Platform assistant. Be concise and accurate. If you are unsure, say so.${system ? `\n${system}` : ""}` });
   chatAbort = new AbortController();
   const send = (channel, data) => { if (!event.sender.isDestroyed()) event.sender.send(channel, data); };
@@ -366,7 +372,7 @@ ipcMain.handle("chat:send", async (event, payload) => {
 });
 
 // The same official commands as the terminal, read-only listing ones only.
-const CHAT_CLI = new Set(["status", "skills", "roles", "plugins", "agents", "approvals"]);
+const CHAT_CLI = new Set(["status", "skills", "roles", "plugins", "agents", "approvals", "integrations"]);
 ipcMain.handle("chat:cli", async (event, args) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
   const list = Array.isArray(args) ? args.map(String) : [];
@@ -444,27 +450,6 @@ async function readFolder(root) {
   return result;
 }
 
-// A .docx file is a zip; only word/document.xml is read, with a size cap on the unpacked text.
-function docxText(buffer) {
-  let end = buffer.length - 22;
-  while (end >= 0 && buffer.readUInt32LE(end) !== 0x06054b50) end--;
-  if (end < 0) throw new Error("This is not a Word document.");
-  let at = buffer.readUInt32LE(end + 16);
-  for (let i = buffer.readUInt16LE(end + 10); i > 0; i--) {
-    const method = buffer.readUInt16LE(at + 10), size = buffer.readUInt32LE(at + 20), nameLength = buffer.readUInt16LE(at + 28);
-    const local = buffer.readUInt32LE(at + 42);
-    if (buffer.toString("utf8", at + 46, at + 46 + nameLength) === "word/document.xml") {
-      const from = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
-      const data = buffer.subarray(from, from + size);
-      const xml = (method === 8 ? inflateRawSync(data, { maxOutputLength: 30 * 1024 * 1024 }) : data).toString("utf8");
-      return xml.replace(/<\/w:p>/g, "\n").replace(/<w:tab\/>/g, "\t").replace(/<[^>]+>/g, "")
-        .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
-    }
-    at += 46 + nameLength + buffer.readUInt16LE(at + 30) + buffer.readUInt16LE(at + 32);
-  }
-  throw new Error("This Word document has no readable text.");
-}
-
 ipcMain.handle("files:folder", async (event) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
   const picked = await dialog.showOpenDialog(mainWindow, { title: "Add a folder", properties: ["openDirectory"] });
@@ -478,19 +463,215 @@ ipcMain.handle("files:folder", async (event) => {
   return decision.response === 1 ? readFolder(folder) : null;
 });
 
-ipcMain.handle("files:docx", async (event, data) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
-  const buffer = Buffer.from(data);
-  if (buffer.length > 20 * 1024 * 1024) throw new Error("The document is larger than 20 MB.");
-  return docxText(buffer);
+// ---- Documents and agents: the same readers and built-in agents the terminal uses.
+async function sharedModule(name) {
+  const places = [path.join(__dirname, "..", "..", "terminal", "lib", name)];
+  if (/\.c?js$/.test(cliCommand)) places.push(path.join(path.dirname(cliCommand), "..", "lib", name));
+  for (const place of places) { try { await access(place); return import(pathToFileURL(place).href); } catch { /* try the next place */ } }
+  throw new Error("This needs the current RawaQ command line. Update it, then restart the app.");
+}
+ipcMain.handle("files:document", async (event, name, data) => {
+  fromWindow(event);
+  return (await sharedModule("documents.js")).extractDocument(path.basename(String(name)), data);
+});
+ipcMain.handle("chat:library", async (event) => {
+  fromWindow(event);
+  await findCli().catch(() => null);
+  const personas = await sharedModule("personas.js");
+  let platform = { agents: [], skills: [] }, error = "";
+  try { const out = await runCli(["catalog-json"], 60000); platform = JSON.parse(String(out.stdout).trim().split("\n").pop()); }
+  catch { error = "Your own agents and skills need the platform to be running."; }
+  const local = await (await sharedModule("local-agents.js")).listLocalAgents();
+  return { agents: personas.allAgents(platform.agents, local).map((a) => ({ ...a, words: a.words?.source ?? "" })), skills: platform.skills ?? [], error };
+});
+ipcMain.handle("agents:create", async (event, name) => {
+  fromWindow(event);
+  return (await (await sharedModule("local-agents.js")).createLocalAgent(String(name))).name;
+});
+ipcMain.handle("chat:media", async (event, kind, prompt) => {
+  fromWindow(event);
+  if (kind !== "image" && kind !== "video") throw new Error("Unknown kind.");
+  if (!chatState) await chatInit();
+  return (await sharedModule("media.js")).generateMedia(chatState, kind, String(prompt).slice(0, 4000));
+});
+ipcMain.handle("chat:save-file", async (event, title, text) => {
+  fromWindow(event);
+  const name = String(title).replace(/[^\p{L}\p{N} ._-]+/gu, " ").trim().slice(0, 60) || "chat";
+  const target = await dialog.showSaveDialog(mainWindow, { title: "Save the chat", defaultPath: `${name}.md`, filters: [{ name: "Markdown", extensions: ["md"] }] });
+  if (target.canceled || !target.filePath) return false;
+  await writeFile(target.filePath, String(text).slice(0, 5 * 1024 * 1024), { mode: 0o600 });
+  return true;
+});
+
+// ---- Window and editing actions for the menu inside the window.
+ipcMain.handle("win:action", async (event, action) => {
+  fromWindow(event);
+  const web = mainWindow.webContents;
+  if (["undo", "redo", "cut", "copy", "paste", "selectAll"].includes(action)) web[action]();
+  else if (action === "minimize") mainWindow.minimize();
+  else if (action === "maximize") { if (mainWindow.isMaximized()) mainWindow.unmaximize(); else mainWindow.maximize(); }
+  else if (action === "fullscreen") mainWindow.setFullScreen(!mainWindow.isFullScreen());
+  else if (action === "zoomin") web.setZoomLevel(Math.min(4, web.getZoomLevel() + 0.5));
+  else if (action === "zoomout") web.setZoomLevel(Math.max(-3, web.getZoomLevel() - 0.5));
+  else if (action === "zoomreset") web.setZoomLevel(0);
+  else if (action === "close") mainWindow.close();
+  else if (action === "quit") app.quit();
+});
+
+// Keyboard shortcuts for the same menu. The visible menu is drawn inside the window.
+function applicationMenu() {
+  const send = (id, label, accelerator) => ({ label, accelerator, click: () => mainWindow?.webContents.send("menu:command", id) });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: "File", submenu: [send("new", "New chat", "CmdOrCtrl+N"), send("attach", "Attach files", "CmdOrCtrl+O"), send("save", "Save chat", "CmdOrCtrl+S"), { role: "quit" }] },
+    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
+    { label: "View", submenu: [send("sidebar", "Sidebar", "CmdOrCtrl+B"), send("browser", "Browser", "CmdOrCtrl+Shift+B"), { role: "zoomIn" }, { role: "zoomOut" }, { role: "resetZoom" }, { role: "togglefullscreen" }] },
+    { label: "Go", submenu: [send("back", "Back", "Alt+Left"), send("forward", "Forward", "Alt+Right"), send("projects", "Projects", "CmdOrCtrl+P"), send("settings", "Settings", "CmdOrCtrl+,")] },
+    { label: "Window", submenu: [{ role: "minimize" }, { role: "close" }] },
+    { label: "Help", submenu: [send("help", "Commands", "F1")] }
+  ]));
+}
+
+// ---- Memory (the same private file the terminal uses), project folders and export ----
+const dataDir = () => process.env.RAWAQ_HOME ? path.resolve(process.env.RAWAQ_HOME)
+  : process.platform === "win32" ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "RawaQ")
+  : process.platform === "darwin" ? path.join(os.homedir(), "Library", "Application Support", "RawaQ")
+  : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "rawaq");
+const MEMORY_CUE = /(remember|note that|my name is|call me|i prefer|i like|i work|افتكر|تذكر|خلي بالك|اسمي|[أا]نا (بحب|بفضل|بشتغل)|من دلوقتي|من الآن)/i;
+const SECRET_TEXT = /(sk-|gsk_|ghp_|api[ _-]?key|password|passwd|token|secret|باسورد|كلمة (السر|المرور))|[A-Za-z0-9_-]{32,}/i;
+const fromWindow = (event) => { if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window."); };
+async function loadMemory() {
+  try { const data = JSON.parse(await readFile(path.join(dataDir(), "memory.json"), "utf8")); return { enabled: data.enabled !== false, items: Array.isArray(data.items) ? data.items : [] }; }
+  catch { return { enabled: true, items: [] }; }
+}
+async function saveMemory(memory) {
+  await mkdir(dataDir(), { recursive: true, mode: 0o700 });
+  await writeFile(path.join(dataDir(), "memory.json"), JSON.stringify(memory), { mode: 0o600 });
+}
+ipcMain.handle("memory:load", async (event) => { fromWindow(event); return loadMemory(); });
+ipcMain.handle("memory:save", async (event, data) => {
+  fromWindow(event);
+  const items = (Array.isArray(data?.items) ? data.items : []).slice(-50).map((i) => ({ text: String(i.text).slice(0, 300), at: String(i.at) }));
+  await saveMemory({ enabled: data?.enabled !== false, items });
+  return { ok: true };
+});
+ipcMain.handle("memory:add", async (event, text, explicit) => {
+  fromWindow(event);
+  const line = String(text).replace(/\s+/g, " ").trim();
+  const memory = await loadMemory();
+  if (!memory.enabled || !line || line.length > 300 || SECRET_TEXT.test(line) || (!explicit && !MEMORY_CUE.test(line)) || memory.items.some((i) => i.text === line)) return false;
+  await saveMemory({ ...memory, items: [...memory.items, { text: line, at: new Date().toISOString() }].slice(-50) });
+  return true;
+});
+
+// Only folders the user picked and trusted here are ever read.
+const trustFile = () => path.join(app.getPath("userData"), "trusted-folders.json");
+const trustedFolders = async () => { try { return JSON.parse(await readFile(trustFile(), "utf8")); } catch { return []; } };
+ipcMain.handle("files:project-folder", async (event) => {
+  fromWindow(event);
+  const picked = await dialog.showOpenDialog(mainWindow, { title: "Choose the project folder", properties: ["openDirectory"] });
+  if (picked.canceled || !picked.filePaths[0]) return null;
+  const folder = picked.filePaths[0];
+  const decision = await dialog.showMessageBox(mainWindow, {
+    type: "question", buttons: ["Cancel", "Trust this folder"], defaultId: 0, cancelId: 0, noLink: true,
+    title: "Trust this folder?", message: `Do you trust this folder?\n${folder}`,
+    detail: "In chats of this project, the text of its files is sent to the model provider that answers. Hidden files, keys and files that look private are skipped."
+  });
+  if (decision.response !== 1) return null;
+  await mkdir(app.getPath("userData"), { recursive: true });
+  await writeFile(trustFile(), JSON.stringify([...new Set([...(await trustedFolders()), folder])]), { mode: 0o600 });
+  return folder;
+});
+
+ipcMain.handle("store:export", async (event) => {
+  fromWindow(event);
+  const target = await dialog.showSaveDialog(mainWindow, { title: "Export chats and memory", defaultPath: "rawaq-export.json", filters: [{ name: "JSON", extensions: ["json"] }] });
+  if (target.canceled || !target.filePath) return false;
+  let store = DEFAULT_STORE;
+  try { store = JSON.parse(await readFile(storeFile(), "utf8")); } catch { /* nothing saved yet */ }
+  await writeFile(target.filePath, JSON.stringify({ exportedAt: new Date().toISOString(), chats: store.chats, projects: store.projects, memory: await loadMemory() }, null, 2), { mode: 0o600 });
+  return true;
+});
+
+// ---- Built-in browser: an isolated view beside the chat. No preload, no permissions, no downloads, http(s) only.
+let pane = null;
+function webAddress(input) {
+  let text = String(input ?? "").trim();
+  if (!text) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(text)) text = `http://${text}`;
+    else if (/^[^\s\/]+\.[^\s]+$/.test(text)) text = `https://${text}`;
+    else text = `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
+  }
+  try { const url = new URL(text); return url.protocol === "http:" || url.protocol === "https:" ? url.href : null; } catch { return null; }
+}
+function paneState(error = "") {
+  if (!pane || !mainWindow || mainWindow.isDestroyed()) return;
+  const web = pane.webContents, history = web.navigationHistory;
+  mainWindow.webContents.send("browser:state", { url: web.getURL(), title: web.getTitle(), loading: web.isLoading(), back: history.canGoBack(), forward: history.canGoForward(), error });
+}
+function ensurePane() {
+  if (pane) return pane;
+  pane = new WebContentsView({ webPreferences: { partition: "persist:rawaq-browser", sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
+  const web = pane.webContents;
+  web.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  web.session.setPermissionCheckHandler(() => false);
+  web.session.on("will-download", (event) => { event.preventDefault(); paneState("Downloads are off here. Use 'Open outside' to download."); });
+  web.setWindowOpenHandler(({ url }) => { if (webAddress(url) === url) web.loadURL(url).catch(() => {}); return { action: "deny" }; });
+  const guard = (event, url) => { if (!/^https?:/i.test(url)) event.preventDefault(); };
+  web.on("will-navigate", guard);
+  web.on("will-redirect", guard);
+  for (const name of ["did-start-loading", "did-stop-loading", "did-navigate", "did-navigate-in-page", "page-title-updated"]) web.on(name, () => paneState());
+  web.on("did-fail-load", (_event, code, description, _url, mainFrame) => { if (mainFrame && code !== -3) paneState(description || "The page did not load."); });
+  pane.setVisible(false);
+  mainWindow.contentView.addChildView(pane);
+  mainWindow.once("closed", () => { pane = null; });
+  return pane;
+}
+ipcMain.handle("browser:open", async (event, input) => {
+  fromWindow(event);
+  const url = webAddress(input);
+  if (!url) throw new Error("Only web addresses (http or https) open here.");
+  ensurePane().webContents.loadURL(url).catch(() => {});
+  return url;
+});
+ipcMain.handle("browser:nav", async (event, action) => {
+  fromWindow(event);
+  if (!pane) return;
+  const web = pane.webContents, history = web.navigationHistory;
+  if (action === "back" && history.canGoBack()) history.goBack();
+  else if (action === "forward" && history.canGoForward()) history.goForward();
+  else if (action === "reload") web.reload();
+  else if (action === "stop") web.stop();
+  else if (action === "external" && /^https?:/i.test(web.getURL())) await shell.openExternal(web.getURL());
+});
+ipcMain.handle("browser:bounds", async (event, rect) => {
+  fromWindow(event);
+  if (!pane) return;
+  if (!rect) return pane.setVisible(false);
+  const n = (value) => Math.max(0, Math.round(Number(value) || 0));
+  pane.setBounds({ x: n(rect.x), y: n(rect.y), width: n(rect.width), height: n(rect.height) });
+  pane.setVisible(true);
+});
+// What the assistant gets to see, only when the user presses the button: the visible page and its text.
+ipcMain.handle("browser:capture", async (event) => {
+  fromWindow(event);
+  if (!pane || !/^https?:/i.test(pane.webContents.getURL())) throw new Error("Open a page first.");
+  const web = pane.webContents;
+  const text = String(await web.executeJavaScript("document.body ? document.body.innerText : ''").catch(() => "")).slice(0, 12000);
+  let shot = await web.capturePage().catch(() => null);
+  if (shot && !shot.isEmpty() && shot.getSize().width > 1280) shot = shot.resize({ width: 1280 });
+  return { url: web.getURL(), title: web.getTitle() || web.getURL(), text, image: shot && !shot.isEmpty() ? `data:image/jpeg;base64,${shot.toJPEG(75).toString("base64")}` : "" };
 });
 
 ipcMain.handle("chat:info", async () => ({
   api: chatState?.base ?? null,
-  platform: process.platform, arch: process.arch, build: "2026-12-28.1"
+  platform: process.platform, arch: process.arch, build: "2026-12-30.1"
 }));
 
+// Run as root, the desktop portal cancels its own file dialogs, so use the toolkit's dialog there.
+if (process.platform === "linux" && process.getuid?.() === 0) app.commandLine.appendSwitch("xdg-portal-required-version", "999");
 app.whenReady().then(() => {
+  applicationMenu();
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

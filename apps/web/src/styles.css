@@ -674,18 +674,12 @@ textarea{padding:10px 14px;min-height:96px}
 .notif-pop{width:min(340px,calc(100vw - 24px));padding:14px;gap:10px;display:grid}.notif-pop.hidden{display:none}
 .notif-pop h3{margin:0;font-size:var(--fs-md)}.notif-pop #notif-list{display:grid;gap:10px}
 /* Integrations */
-.ig-ws{padding:20px;display:grid;gap:12px;margin-bottom:var(--gap)}.ig-ws h2{margin:0;font-size:var(--fs-lg)}.ig-ws h3{margin:0 0 4px;font-size:var(--fs-md)}.ig-ws p{margin:0;color:var(--soft);font-size:var(--fs-md)}
-.ig-ws-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:var(--gap)}
-.ig-ws-grid>div{padding:14px;border:1px solid var(--line);border-radius:var(--r-md)}
-.ig-tools{margin:0 0 var(--gap);max-width:420px}
-.ig-group{margin-bottom:24px}.ig-group-head h2{margin:0;font-size:var(--fs-lg)}.ig-group-head p{margin:2px 0 12px;color:var(--soft);font-size:var(--fs-md)}
 .ig-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:var(--gap)}
 .ig-card{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;padding:16px;align-items:start}
 .ig-mark{width:48px;height:48px;border-radius:12px;background:#fff;display:grid;place-items:center;border:1px solid var(--line)}.ig-mark img{display:block;max-width:28px;max-height:28px}
 .ig-initials{background:linear-gradient(135deg,#ffffff,#6cc4f0,#b8a8ff);color:#0b0e14;font-weight:700}
 .ig-body h3{margin:0;font-size:var(--fs-md)}.ig-body p{margin:2px 0 8px;color:var(--soft);font-size:var(--fs-sm)}
 .ig-body dl{display:grid;gap:2px;margin:0;font-size:var(--fs-sm)}.ig-body dt{color:var(--muted)}.ig-body dd{margin:0}
-.ig-state{grid-column:1/-1;font-size:var(--fs-sm);color:var(--muted)}.ig-state.ok{color:var(--green)}
 @media(max-width:420px){.topbar-brand,.api-status{display:none}.topbar{gap:6px;padding-inline:10px}.topbar-actions{gap:4px;min-width:0}.account-menu .account-button{max-width:56px}.global-search{margin-inline-start:0}}
 .st-grid>*,.st-card>*{min-width:0}.st-file input{width:100%;min-width:0;max-width:100%}
 .ig-gh{padding:20px;display:grid;gap:14px;margin-bottom:var(--gap)}.ig-gh-head{display:flex;gap:14px;align-items:center}.ig-gh h2{margin:0;font-size:var(--fs-lg)}
@@ -938,8 +932,8 @@ html:root .content .ig2 .ig-mark{flex:0 0 44px;width:44px;height:44px;display:gr
 html:root .content .ig2 .ig-mark img{width:26px;height:26px;object-fit:contain}
 .content .ig2-desc{margin:0;font-size:14px;color:var(--soft)}
 .content .ig2-auth{margin:0;font-size:12.5px;color:var(--muted);line-height:1.5}
-.content .ig2-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
-html:root .content .ig2-actions>*{width:100%!important;min-height:36px;margin:0!important;display:inline-flex!important;align-items:center;justify-content:center;white-space:nowrap;font-size:13px;padding:0 8px!important}
+.content .ig2-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
+html:root .content .ig2-actions>*{flex:1 1 auto!important;width:auto!important;min-width:0!important;min-height:40px!important;margin:0!important;display:inline-flex!important;align-items:center;justify-content:center;white-space:nowrap;font-size:13px;padding:0 16px!important}
 .content .mcp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:14px}
 .content .mcp-card{display:flex;flex-direction:column;gap:10px;padding:18px;margin:0}
 .content .mcp-card h2,.content .mcp-card p{margin:0}
@@ -978,3 +972,35 @@ html:root .auth-dialog .password-toggle{display:grid;place-items:center;width:32
 html:root .auth-dialog .auth-submit{justify-self:center;width:auto!important;min-width:120px;height:36px;min-height:36px;padding:0 24px!important;font-size:13px;margin-top:4px}
 
 .lm-steps{display:grid;gap:8px;padding-inline-start:20px}.lm-steps code{word-break:break-all}
+.ig-status{font-size:var(--fs-sm);color:var(--muted)}.ig-status.on{color:var(--green)}
+html:root .content .ig2 .ig-mark{background:#1b1d22}html:root[data-theme=light] .content .ig2 .ig-mark{background:#fff}
+html:root .content .ig2 .ig-mark .ig-on-light,html:root[data-theme=light] .content .ig2 .ig-mark .ig-on-dark{display:none}html:root[data-theme=light] .content .ig2 .ig-mark .ig-on-light{display:block}
+.ig-dialog .st-list{max-height:50vh;overflow:auto}
+
+/* Arrows and disclosure markers sit inside the card, away from its edge. */
+.project-card .project-open{margin-inline-end:10px}
+html:root .content details>summary{padding-inline:14px}
+html:root select:not([multiple]){appearance:none;padding-inline-end:38px!important;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%)!important;background-position:right 19px center,right 14px center!important;background-size:5px 5px!important;background-repeat:no-repeat!important}
+html:root[dir=rtl] select:not([multiple]){background-position:left 14px center,left 19px center!important}
+/* Request path of connected providers. */
+.flow-panel{margin-bottom:18px}
+.flow-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}
+.flow{display:flex;align-items:center;gap:10px;padding:12px 16px;border:1px solid var(--line);border-radius:12px}
+.flow-app{width:26px;height:26px}
+.flow-wire{flex:1 0 56px;display:block;height:14px;position:relative;border-block:1px dashed var(--line)}
+.flow-wire i{position:absolute;width:6px;height:6px;border-radius:50%;background:var(--sky);top:-4px;animation:flow-go 1.8s linear infinite}
+.flow-wire i+i{top:auto;bottom:-4px;background:var(--green,#5fe3b0);animation-direction:reverse}
+.flow-name{display:flex;flex-direction:column;min-width:0}
+.flow-name strong{font-size:13px}.flow-name small,.flow-note{font-size:11px;color:var(--muted)}
+@keyframes flow-go{from{inset-inline-start:0}to{inset-inline-start:calc(100% - 6px)}}
+@media (prefers-reduced-motion:reduce){.flow-wire i{animation:none;inset-inline-start:50%}}
+/* Project connection and integration steps. */
+.how-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.how-steps>div{border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.how-steps h3{margin:0 0 6px;font-size:14px}.how-steps p{margin:0 0 8px;font-size:12px;color:var(--muted)}
+.how-steps code{display:block;overflow-wrap:anywhere;font-size:12px;margin-bottom:8px}
+.how-steps input{width:100%;margin-bottom:8px}
+
+/* Paid page: dark logos need a light chip; forms keep their distance. */
+.paid-logo{background:#fff;border-radius:6px;padding:3px}
+#paid-spend .st-form+.st-form,#paid-media .st-form{margin-top:20px}

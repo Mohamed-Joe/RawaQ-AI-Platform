@@ -23,7 +23,7 @@
   <a href="#developers"><img src="https://img.shields.io/badge/Developers-161b22?style=for-the-badge&logo=github&logoColor=58a6ff" alt="Developers"></a>
 </p>
 
-RawaQ AI sits between your projects and AI providers. Every request goes through one gateway that picks an eligible free model, checks that it answers, enforces its quota and records usage. There is no paid tier. Agents act only through roles, skills and approvals that you control; a workflow that needs approval pauses and resumes from the same step.
+RawaQ AI sits between your projects and AI providers. Every request goes through one gateway that picks an eligible free model, checks that it answers, enforces its quota and records usage. Paid models are a separate section, off by default: they run only with your own API key, your authorization, a monthly limit and the prices you enter, and only when a request names them (`paid:provider/model`, `/image`, `/video`). Agents act only through roles, skills and approvals that you control; a workflow that needs approval pauses and resumes from the same step.
 
 <a name="install"></a>
 
@@ -95,7 +95,7 @@ Providers are third-party services. You create an account and a key with them; t
 1. Open the console: `rawaq open`.
 2. Go to **Providers** and choose one (OpenRouter, Groq, Cerebras, Mistral, Cohere, Google AI Studio, NVIDIA NIM, Cloudflare Workers AI, Hugging Face and more).
 3. Paste the key and press **Connect**. The key is stored encrypted.
-4. **Models** lists what you can use. Only models proven free are called.
+4. **Models** lists what you can use. Only models proven free are called, unless a request names a paid one you turned on under **Paid providers**.
 
 **Local models:** Ollama, LM Studio, vLLM and SGLang run on your own computer and need no API key. Start the server, then press Connect. Local gateways such as LiteLLM can be connected the same way. No model is downloaded for you.
 
@@ -114,7 +114,7 @@ Providers are third-party services. You create an account and a key with them; t
 
 Messages may carry up to 4 inline pictures (PNG, JPEG, WebP, GIF); a model with vision must be enabled. Videos are sent as still frames.
 
-**Accounts.** On the **Integrations** page, GitHub, GitLab, Slack, Discord, Notion, Linear and Dropbox link with an access token from your own account. The token is checked with the service and stored encrypted. Other services on that page open their own setup page.
+**Accounts.** On the **Integrations** page you sign in to GitHub, GitLab, Slack, Discord, Notion, Linear or Dropbox on the service's own site. Each service first needs a registered app (client ID) with the redirect address the page shows; this is done once. Sign-ins are stored encrypted.
 
 **MCP.** Connecting MCP servers is not available yet.
 

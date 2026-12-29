@@ -9,7 +9,7 @@ export async function renderPaidPanel(body) {
   let policy, providers;
   try {
     policy = await apiRequest(URL_POLICY);
-    providers = (await apiRequest("/api/v1/providers")).items;
+    providers = (await apiRequest("/api/v1/providers")).items.filter((p) => p.key.endsWith("-paid"));
   } catch { body.innerHTML = `<p class="pd-empty">Only the platform owner can manage paid models.</p>`; return; }
   const on = policy.paidModelsEnabled && policy.paidSpendingAuthorized && policy.monthlyCostLimit > 0;
   body.innerHTML = `<p class="st-note">${on ? "Paid requests are allowed up to the monthly limit." : "Paid requests are refused."} Spent this month: $${Number(policy.paidSpentThisMonth).toFixed(4)}. Free requests never use a paid model.</p>
@@ -44,7 +44,9 @@ export async function renderPaidPanel(body) {
     showToast("Saved");
   });
   submit("model", async (form) => {
-    const base = `/api/v1/providers/${encodeURIComponent(form.elements.provider.value)}/models/${encodeURIComponent(form.elements.model.value.trim())}`;
+    const provider = `/api/v1/providers/${encodeURIComponent(form.elements.provider.value)}`;
+    await apiRequest(`${provider}/test-connection`, { method: "POST", body: {} }); // turning a paid model on needs a recent check
+    const base = `${provider}/models/${encodeURIComponent(form.elements.model.value.trim())}`;
     await apiRequest(`${base}/pricing`, { method: "PUT", body: {
       inputPricePerMillion: number(form, "input"), outputPricePerMillion: number(form, "output"),
       contextWindow: number(form, "context"), maxOutputTokens: number(form, "maxOutput"),

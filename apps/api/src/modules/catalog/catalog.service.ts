@@ -56,6 +56,16 @@ export class CatalogService {
     return this.put(actor, "SKILL", skill.key, skill, "ENABLED");
   }
 
+  /** Replaces the definition of one of the tenant's own skills. Built-in and plugin skills are not edited here. */
+  async updateSkill(actor: Actor, key: string, raw: unknown) {
+    const skill = SkillInputSchema.parse(raw);
+    if (skill.key !== key) throw new Error("CATALOG_KEY_MISMATCH");
+    const result = await withTenantTransaction({ tenantId: actor.tenantId, userId: actor.userId }, (tx) =>
+      tx.catalogEntry.updateMany({ where: { tenantId: actor.tenantId, kind: "SKILL", key }, data: { definition: skill as object } }));
+    if (result.count === 0) throw new Error("CATALOG_ENTRY_NOT_FOUND");
+    return { kind: "SKILL" as const, key };
+  }
+
   async addRole(actor: Actor, raw: unknown) {
     const role = RoleInputSchema.parse(raw);
     if (BUILTIN_ROLES.some((r) => r.key === role.key)) throw new Error("CATALOG_KEY_RESERVED");

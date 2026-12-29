@@ -95,7 +95,7 @@ export async function logout() {
   out("Signed out.");
 }
 
-async function api(method, path, body, timeoutMs = 120000) {
+async function api(method, path, body, timeoutMs = 120000, retried = false) {
   let session = await loadSession();
   // On this computer the owner never has to type a password for terminal commands.
   if (!session && await localSignIn()) session = await loadSession();
@@ -109,6 +109,8 @@ async function api(method, path, body, timeoutMs = 120000) {
   });
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
+  // An expired session on this computer is renewed once without asking for a password.
+  if (response.status === 401 && !retried && await localSignIn()) return api(method, path, body, timeoutMs, true);
   if (response.status === 401) throw new CliError("Session expired. Run 'rawaq login'.", 2);
   if (!response.ok && response.status !== 202) throw new CliError(`${data.code ?? "ERROR"} (${response.status})${data.message ? `: ${data.message}` : ""}${data.problems ? `\n - ${data.problems.join("\n - ")}` : ""}`, 1);
   return data;
@@ -190,6 +192,16 @@ function findContent(value) {
   for (const child of Object.values(value)) { const found = findContent(child); if (found !== undefined) return found; }
   return undefined;
 }
+
+/** Agents and skills as data, for the pickers in the terminal chat and the desktop app. */
+export async function library() {
+  const [agents, catalog] = await Promise.all([api("GET", "/api/v1/agents"), api("GET", "/api/v1/catalog")]);
+  return {
+    agents: agents.items.map(({ key, name, description, status, capabilities, systemInstructions }) => ({ key, name, description, status, capabilities, systemInstructions })),
+    skills: catalog.skills.map(({ key, name, description, category, source, instructions }) => ({ key, name, description, category, source, instructions }))
+  };
+}
+export const catalogJson = async () => out(JSON.stringify(await library()));
 
 export async function agents(args) {
   const [sub = "list", ...rest] = args;
@@ -369,3 +381,8 @@ export async function models(args) {
 }
 
 export { api as sessionApi, ask as askLine, loadSession };
+
+export async function integrations() {
+  const { items } = await api("GET", "/api/v1/integrations");
+  for (const item of items) out(`${item.connected ? "●" : "○"} ${item.key.padEnd(10)}  ${item.connected ? `Connected${item.login ? ` as ${item.login}` : ""}` : "Not connected"}`);
+}
