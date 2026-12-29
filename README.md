@@ -120,7 +120,6 @@ npm start
 | Way | How |
 |---|---|
 | Clone | `git clone https://github.com/Mohamed-Joe/RawaQ-AI-Platform.git` |
-| Clone this version | `git clone --branch v1.0.0 https://github.com/Mohamed-Joe/RawaQ-AI-Platform.git` |
 | ZIP of the source | **Code → Download ZIP** on the repository page |
 | Desktop installers | the [Releases](https://github.com/Mohamed-Joe/RawaQ-AI-Platform/releases) page, once 1.0.0 is published |
 
@@ -130,7 +129,7 @@ npm start
 | <img src="docs/os/macos.svg" alt="" width="16"> macOS (Apple silicon and Intel) | dmg, zip |
 | <img src="docs/os/windows.svg" alt="" width="16"> Windows (x64) | setup .exe |
 
-Installers are built by GitHub Actions when a `v*` tag is pushed, and are unsigned, so macOS and Windows show a warning. The desktop app needs the `rawaq` command installed on the same computer.
+Installers are built by GitHub Actions for a `v*` tag. They are unsigned, so macOS and Windows show a warning. The desktop app needs the `rawaq` command installed on the same computer.
 
 ### Updates
 
@@ -232,7 +231,7 @@ The repository holds no automated tests; they are kept outside it.
 
 | Version | Date | Notes |
 |---|---|---|
-| 1.0.0 | December 2026 | First release |
+| 1.0.0 | December 2026 | First version |
 
 Requirements: Node.js 22+, Git, pnpm 9.12. Questions and bugs: [GitHub issues](https://github.com/Mohamed-Joe/RawaQ-AI-Platform/issues). Security reports: see [SECURITY.md](SECURITY.md).
 
