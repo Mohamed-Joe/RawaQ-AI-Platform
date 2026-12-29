@@ -1,6 +1,7 @@
 import { startQuotaWatch, checkQuotas } from "./quota-watch.js";
 // Router: each sidebar entry is its own page module under /src/pages, opened at its own address (/providers, /models, ...).
 import { setupChrome, setupHeaderSearch, setupHelp, setupAccountMenu, addBackButton, setPurpose } from "./chrome.js";
+import { initLanguage } from "./i18n.js";
 import { apiRequest, S, hooks, pages, pageMeta, t, navigate, applyPreferences, checkApiHealth, restoreSession, renderLoginScreen, showForcedPasswordChange, updateAccountButton, showToast } from "./core.js";
 
 function currentPage() {
@@ -94,6 +95,7 @@ setupHelp();
 setupAccountMenu();
 startQuotaWatch();
 applyPreferences();
+void initLanguage();
 void checkApiHealth();
 const refreshProjectCount = async () => { const el = document.querySelector('a[data-page="projects"] .nav-count'); if (!el || !S.authState) return; try { el.textContent = String((await apiRequest("/api/v1/projects")).items.length); } catch { /* keep the last number */ } };
 setInterval(() => { void checkApiHealth(); void refreshProjectCount(); }, 15000);

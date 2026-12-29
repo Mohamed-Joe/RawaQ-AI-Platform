@@ -1,3 +1,4 @@
+import { LANGUAGES, currentLanguage, setLanguage } from "./i18n.js";
 // Static parts of the page frame: sidebar icons, header buttons and the profile circle.
 import { icon } from "./icons.js";
 
@@ -8,7 +9,6 @@ const PAGE_ICONS = {
 };
 export function pageIcon(page, size = 18) { return icon(PAGE_ICONS[page] ?? "sparkles", size); }
 
-const LANGUAGES = [["English", "ltr"], ["中文", "ltr"], ["हिन्दी", "ltr"], ["Español", "ltr"], ["Français", "ltr"], ["العربية", "rtl"], ["বাংলা", "ltr"], ["Português", "ltr"], ["Русский", "ltr"], ["اردو", "rtl"], ["Deutsch", "ltr"], ["日本語", "ltr"]];
 
 // Small flag drawings (30x20); emoji flags are missing on many computers.
 const flag = (body) => `<svg viewBox="0 0 30 20" width="24" height="16" aria-hidden="true">${body}</svg>`;
@@ -31,11 +31,12 @@ const FLAGS = [
   rect(0, 0, 30, 20, "#fff") + dot(15, 10, 6, "#bc002d"),
 ];
 
-// Display only: English is the one translated language.
 function setupLanguageMenu() {
   const button = document.querySelector("#lang-toggle"), pop = document.querySelector("#lang-pop");
   if (!button || !pop) return;
-  pop.innerHTML = LANGUAGES.map(([name, dir], i) => `<button type="button" role="menuitemradio" aria-checked="${i === 0}" ${i ? "disabled" : ""}><span class="lang-name">${flag(FLAGS[i])}<span dir="${dir}">${name}</span></span><small>${i ? "Soon" : "✓"}</small></button>`).join("");
+  const paint = () => { pop.innerHTML = LANGUAGES.map(([code, name, dir], i) => `<button type="button" role="menuitemradio" data-no-i18n data-lang="${code}" aria-checked="${code === currentLanguage()}"><span class="lang-name">${flag(FLAGS[i])}<span dir="${dir}">${name}</span></span><small>${code === currentLanguage() ? "✓" : ""}</small></button>`).join(""); };
+  paint();
+  pop.addEventListener("click", async (e) => { const b = e.target.closest("[data-lang]"); if (!b) return; await setLanguage(b.dataset.lang); paint(); set(false); });
   const set = (open) => { pop.classList.toggle("hidden", !open); button.setAttribute("aria-expanded", String(open)); };
   button.addEventListener("click", (e) => { e.stopImmediatePropagation(); set(pop.classList.contains("hidden")); });
   document.addEventListener("click", (e) => { if (!e.target.closest?.(".lang-menu")) set(false); });

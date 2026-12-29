@@ -88,6 +88,12 @@ Installers will be on the [Releases](https://github.com/Mohamed-Joe/RawaQ-AI-Pla
 
 <a name="providers"></a>
 
+### Languages
+
+The web console switches between 12 languages from the language menu in the header: English, 中文, हिन्दी, Español, Français, العربية, বাংলা, Português, Русский, اردو, Deutsch and 日本語. Arabic and Urdu switch the page to right-to-left. The choice is remembered in the browser.
+
+Each language is one JSON file in `apps/web/src/locales/<code>.json` of the form `{ "English text": "translation" }`, where `{0}`, `{1}` stand for values the page fills in. To fix or add a translation, edit the file. Text with no translation shows in English. Product and provider names stay as they are. The desktop app and the terminal are English only for now.
+
 ## <img src="docs/icons/plug.svg" width="24" alt=""> Providers
 
 Providers are third-party services. You create an account and a key with them; their terms, limits and availability are theirs.

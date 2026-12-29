@@ -87,8 +87,6 @@ export const authDialog = document.querySelector("#auth-dialog");
 try { sessionStorage.removeItem("rawaq-session"); } catch { /* storage may be unavailable in hardened browsers */ }
 
 export function applyPreferences() {
-  document.documentElement.lang = "en";
-  document.documentElement.dir = "ltr";
   document.documentElement.dataset.theme = S.theme;
   document.querySelectorAll(".brand-wordmark").forEach((logo) => { logo.src = "/assets/rawaq-ai-brand-logo.svg"; });
   document.querySelectorAll("[data-i18n]").forEach((element) => { element.textContent = t(element.dataset.i18n); });
