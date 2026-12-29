@@ -13,7 +13,7 @@ import * as remote from "./remote.js";
 import * as commands from "./commands.js";
 import { readAttachment, readWebPage } from "./attach.js";
 import { loadMemory, remember, saveMemory } from "./memory.js";
-import { MarkdownStream, banner, bubble, c, color, fit, frameWidth, notice, panel, section, spinner, table } from "./ui.js";
+import { MarkdownStream, banner, bubble, c, color, fit, gradient, frameWidth, notice, panel, section, spinner, table } from "./ui.js";
 import { compose } from "./composer.js";
 import { applyUpdate, checkUpdate } from "./update.js";
 import { FOLDERS, ensureUserDir, folder, listSkills, readSettings, readSkill, saveDownload, saveSettings } from "./userdir.js";
@@ -336,7 +336,7 @@ export async function chat(args) {
   const slash = COMMANDS.map(([n]) => n);
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true, history, historySize: 500, completer: (line) => [line.startsWith("/") ? slash.filter((s) => s.startsWith(line)) : [], line] });
   const MENU_ROWS = Math.min(COMMANDS.length, 8) + 1;
-  const width = () => Math.max(Math.min((process.stdout.columns ?? 80) - 2, 100), 20);
+  const width = () => Math.max((process.stdout.columns ?? 80) - 2, 20);
   const rule = () => c.dim("─".repeat(width()));
   let sel = 0; let lastTyped = "";
   // Search by name first, then by any word of the description.
@@ -454,7 +454,7 @@ export async function chat(args) {
     const home = process.env.HOME && cwd.startsWith(process.env.HOME) ? `~${cwd.slice(process.env.HOME.length)}` : cwd;
     const recent = latest.slice(0, 3).map((t) => c.dim(`• ${t.replace(/\s+/g, " ").slice(0, 60)}`));
     out(banner({ version: VERSION, lines: [`${c.dim("model     ")} ${c.bold(ctx.model)}`, `${c.dim("directory ")} ${home}`, `${c.dim("access    ")} ${c.green("free models only")}`], tips: [c.bold("Start here"), "Type a message, or / for every command.", `${c.accent("/model")}   choose a model`, `${c.accent("/resume")}  continue a conversation`, `${c.accent("/attach")}  add a file or picture`, "", c.bold("Recent"), ...(recent.length ? recent : [c.dim("No saved conversations yet.")])] }));
-    out(c.dim("  © 2027 RawaQ AI Platform · by Mr. Joe · Apache-2.0"));
+    out(`  ${gradient("© 2027 RawaQ AI Platform by Mr. Joe")}`);
   };
   showStart();
 

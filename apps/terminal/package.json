@@ -1,6 +1,6 @@
 {
   "name": "rawaq-ai",
-  "version": "0.1.3",
+  "version": "1.0.0",
   "description": "RawaQ AI: free-model AI platform. One npm package with the rawaq command, API and web console for Linux, macOS and Windows",
   "license": "Apache-2.0",
   "type": "module",

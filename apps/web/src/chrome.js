@@ -2,7 +2,7 @@
 import { icon } from "./icons.js";
 
 const PAGE_ICONS = {
-  dashboard: "house", projects: "folder-kanban", agents: "bot", "provider-directory": "library", models: "cpu", providers: "plug-zap",
+  dashboard: "house", projects: "folder-kanban", agents: "bot", "provider-directory": "library", models: "cpu", providers: "plug-zap", "third-party": "blocks",
   connectors: "cable", integrations: "blocks", mcp: "cable", routing: "route", executions: "play", devices: "laptop", workspaces: "folder-open",
   workflows: "workflow", monitoring: "activity", users: "users", roles: "shield-check", sessions: "history", settings: "settings",
 };
@@ -44,6 +44,7 @@ function setupLanguageMenu() {
 
 // One sentence per page: what it does and why to open it.
 const PURPOSE = {
+  "third-party": "Other AI platforms and tools used next to RawaQ, with links to their official sites.",
   dashboard: "See what exists in your platform right now: your projects, agents, connected providers and runs.",
   projects: "Create the projects your agents work on, and open one to manage its tasks and files.",
   agents: "Create agents and set what each one does. Open this to prepare who will work on a project.",

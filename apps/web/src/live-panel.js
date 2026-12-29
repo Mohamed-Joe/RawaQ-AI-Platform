@@ -2,12 +2,13 @@
 // Model names and usage numbers are not shown here; they belong to Models > Usage and limits.
 import { S, apiRequest, escapeHtml } from "./core.js";
 import { providerLogo } from "./logo-chip.js";
+import { flowPanelHtml } from "./flow.js";
 
 const get = async (path, fallback) => { try { return await apiRequest(path); } catch { return fallback; } };
 
 export function mountLivePanel(host) {
   host.insertAdjacentHTML("beforeend", `<section class="panel lv-panel" id="lv-panel"><div class="panel-heading"><div><div class="eyebrow">Live</div><h2>Live activity</h2></div><span class="lv-tick" id="lv-tick"></span></div>
-    <div class="lv-grid"><div class="lv-card" id="lv-work"></div><div class="lv-card" id="lv-used"></div></div><div class="lv-card lv-flowcard" id="lv-flow"></div></section>`);
+    <div class="lv-grid"><div class="lv-card" id="lv-work"></div><div class="lv-card" id="lv-used"></div></div><div id="lv-flowpanel"></div><div class="lv-card lv-flowcard" id="lv-flow"></div></section>`);
   const root = host.querySelector("#lv-panel");
   const set = (id, html) => { root.querySelector(id).innerHTML = html; };
   const draw = async () => {
@@ -22,6 +23,7 @@ export function mountLivePanel(host) {
     set("#lv-used", `<h3>Providers that served requests</h3>${usedProviders.length ? `<div class="lv-logos">${usedProviders.map((n) => providerLogo(n, 36)).join("")}</div>` : "<p class=\"lv-note\">No requests yet. Usage per model is under Models.</p>"}`);
     const usedSet = new Set(usedProviders);
     set("#lv-flow", `<h3>Request path</h3><div class="lv-path"><span class="lv-step">Client</span><i></i><span class="lv-step">Gateway</span><i></i><span class="lv-step">Router</span><i></i><div class="lv-targets">${online.length ? online.map((p) => `<span class="lv-target ${usedSet.has((p.displayName || p.name || p.key)) ? "used" : ""}">${providerLogo((p.displayName || p.name || p.key), 32)}<small>${escapeHtml((p.displayName || p.name || p.key))}</small></span>`).join("") : "<span class=\"lv-note\">No provider connected</span>"}</div></div><p class="lv-note">Free models only. A request never moves to a paid model.</p>`);
+    root.querySelector("#lv-flowpanel").innerHTML = flowPanelHtml(online);
     root.querySelector("#lv-tick").textContent = `${online.length ? "Live" : "Idle"} · ${new Date().toLocaleTimeString()}`;
   };
   const timer = setInterval(draw, 15000); void draw();

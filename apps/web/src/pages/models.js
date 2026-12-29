@@ -1,4 +1,3 @@
-import { mountFlow } from "../flow.js";
 import { renderLocal } from "./local-models.js";
 import { renderModelStatus } from "../model-status.js";
 import { providerLogo } from "../logo-chip.js";
@@ -41,7 +40,6 @@ export async function renderModels() {
     section.innerHTML = `<div class="mdl-bar"><input id="model-search" class="pv-search" type="search" placeholder="Search models" aria-label="Search models" autocomplete="off"/><select id="mdl-provider" aria-label="Provider"><option value="">All providers</option>${connected.map((p) => `<option value="${escapeHtml(p.key)}">${escapeHtml(p.displayName)}</option>`).join("")}</select><select id="mdl-kind" aria-label="Model type"><option value="">All types</option>${["Text", "Image", "Audio", "Video", "Embedding"].map((k) => `<option>${k}</option>`).join("")}</select><span class="ecosystem-total" id="mdl-count"></span></div>
       ${cards.length ? `<div class="mdl-grid" id="mdl-grid"></div>` : `<div class="empty-illustration">◈</div><h2>No models yet</h2><p>Connect a provider with an API key. Its free models appear here as cards.</p><a class="primary-button" href="/providers">Open providers</a>`}
       ${hiddenPaid || hiddenUnverified ? `<p class="pd-note">${hiddenPaid} paid models are blocked, and ${hiddenUnverified} models with unverified pricing are hidden. Only free models are listed.</p>` : ""}${policyBox}`;
-    void mountFlow(section);
     {
       const used = new Map(); for (const q of warnings?.quotas || []) for (const l of q.limits || []) used.set(`${q.provider}|${q.model}|${l.limit}`, l);
       const rows = cards.filter((x) => x.rateLimits?.quota).map((x) => `<li><strong>${escapeHtml(x.displayName || x.modelId)}</strong><small>${escapeHtml(x.providerName)} · ${x.enabled ? "On" : "Off"}</small><span>${Object.entries(x.rateLimits.quota).map(([k, v]) => { const u = used.get(`${x.providerName}|${x.modelId}|${k}`); const unit = k.startsWith("tokens") ? "tokens" : "requests"; const per = k.endsWith("Minute") ? "per minute" : k.endsWith("Day") ? "per day" : "per month"; return u ? `${u.used} of ${u.allowed} ${unit} ${per}, ${u.remaining} left` : `limit ${v} ${unit} ${per}${x.enabled ? "" : " (model is off)"}`; }).join(" · ")}</span></li>`).join("");

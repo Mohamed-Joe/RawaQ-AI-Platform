@@ -51,8 +51,8 @@ function drawMark() {
 
 // ---- layout: every block of the session is measured in screen cells, so borders always line up
 export const columns = () => Math.max(process.stdout.columns ?? 80, 30);
-/** Width of the framed blocks: the window less a margin, never stretched past a readable line. */
-export const frameWidth = () => Math.min(columns() - 1, 110);
+/** Width of the framed blocks: the real terminal width less a one-cell margin. */
+export const frameWidth = () => columns() - 1;
 const cell = (ch) => (/[\p{M}\u200b-\u200f]/u.test(ch) ? 0 : /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]|\p{Extended_Pictographic}/u.test(ch) ? 2 : 1);
 const ANSI = /\x1b\[[0-9;]*m/g;
 export const visible = (s) => [...String(s).replace(ANSI, "")].reduce((n, ch) => n + cell(ch), 0);
@@ -199,5 +199,5 @@ export function steps(title, rows) {
   const body = rows.map(([cmd, text]) => [`${cmd.padEnd(wide)}   ${text}`, `${c.accent(cmd.padEnd(wide))}   ${c.dim(text)}`]);
   const width = Math.max(title.length, ...body.map(([plain]) => plain.length)) + 4;
   const row = (plain, shown) => `  │  ${shown}${" ".repeat(width - plain.length - 2)}│`;
-  return [`  ╭${"─".repeat(width)}╮`, row(title, c.bold(title)), row("", ""), ...body.map(([p, s]) => row(p, s)), `  ╰${"─".repeat(width)}╯`, c.dim("  © 2027 RawaQ AI Platform · All rights reserved."), ""].join("\n") + "\n";
+  return [`  ╭${"─".repeat(width)}╮`, row(title, c.bold(title)), row("", ""), ...body.map(([p, s]) => row(p, s)), `  ╰${"─".repeat(width)}╯`, `  ${gradient("© 2027 RawaQ AI Platform by Mr. Joe")}`, ""].join("\n") + "\n";
 }

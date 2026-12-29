@@ -1,8 +1,20 @@
 // The message box at the bottom of the chat: a framed field with the command list, shortcuts and status line under it.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { dataDir } from "./core.js";
 import { c, columns, fit, frameWidth, pad, visible } from "./ui.js";
 
 const SHORTCUTS = ["Enter send", "Ctrl+J or \\ then Enter: new line", "/ commands", "Tab complete", "↑↓ earlier messages", "Ctrl+U clear", "Esc stop a reply", "Ctrl+C twice: leave"];
-const MAX_INPUT_ROWS = 6, MENU_ROWS = 6;
+const MAX_INPUT_ROWS = 6, MENU_ROWS = 6, BIG_PASTE_CHARS = 1500, BIG_PASTE_LINES = 15;
+
+/** A large paste becomes a text file; the box shows one short tag and the full text is still sent with the message. */
+function savePaste(text) {
+  try {
+    const dir = join(dataDir(), "pastes"); mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, `paste-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`);
+    writeFileSync(file, text, { mode: 0o600 }); return file;
+  } catch { return null; }
+}
 
 const cells = (ch) => visible(ch);
 const length = visible;
@@ -26,7 +38,7 @@ export function compose({ history, hits, status }) {
   const { stdin, stdout } = process;
   const others = stdin.listeners("keypress");
   stdin.removeAllListeners("keypress");
-  let chars = [], cursor = 0, sel = 0, back = -1, above = 0, pasting = false, help = false, armed = false;
+  let chars = [], cursor = 0, sel = 0, back = -1, above = 0, pasting = false, pasteFrom = 0, pastes = new Map(), help = false, armed = false;
 
   return new Promise((done) => {
     const text = () => chars.join("");
@@ -69,8 +81,16 @@ export function compose({ history, hits, status }) {
     };
     const insert = (value) => { const added = [...value]; chars.splice(cursor, 0, ...added); cursor += added.length; sel = 0; back = -1; };
     const onKey = (str, key = {}) => {
-      if (key.name === "paste-start") { pasting = true; return; }
-      if (key.name === "paste-end") { pasting = false; draw(); return; }
+      if (key.name === "paste-start") { pasting = true; pasteFrom = cursor; return; }
+      if (key.name === "paste-end") {
+        pasting = false;
+        const body = chars.slice(pasteFrom, cursor).join(""), lines = body.split("\n").length;
+        if (body.length >= BIG_PASTE_CHARS || lines >= BIG_PASTE_LINES) {
+          const tag = `[Pasted text #${pastes.size + 1} · ${lines} lines]`;
+          pastes.set(tag, body); chars.splice(pasteFrom, cursor - pasteFrom, ...tag); cursor = pasteFrom + [...tag].length;
+        }
+        draw(); return;
+      }
       if (pasting) { if (key.name === "return" || key.name === "enter") insert("\n"); else if (str) insert(str.replace(/\t/g, "  ").replace(/[\x00-\x1f]/g, "")); return; }
       const found = hits(text());
       const wasArmed = armed; armed = false;
@@ -79,7 +99,7 @@ export function compose({ history, hits, status }) {
       else if (key.name === "return" && !key.meta) {
         if (found.length && text() !== found[sel][0]) set(found[sel][0]);
         if (chars[cursor - 1] === "\\") { chars[cursor - 1] = "\n"; }
-        else if (text().trim()) return finish(text().trim());
+        else if (text().trim()) { let out = text().trim(); for (const [tag, body] of pastes) if (out.includes(tag)) { const file = savePaste(body); out = out.split(tag).join(body); if (file) process.stdout.write(c.dim(`  ${tag} saved as ${file}\n`)); } return finish(out); }
       }
       else if (key.name === "enter" || (key.name === "return" && key.meta)) insert("\n");
       else if (key.name === "tab") { if (found.length) set(found[sel][0]); }

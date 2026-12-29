@@ -3,17 +3,45 @@ import { apiRequest, content, escapeHtml, renderSection, showToast, S, openAuth,
 import { renderPaidPanel } from "../paid-panel.js";
 
 export const PAID_PROVIDERS = [
-  { key: "anthropic", name: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", logo: "anthropic.svg", url: "https://console.anthropic.com/settings/keys", note: "Claude models." },
-  { key: "openai", name: "OpenAI (GPT and Codex)", baseUrl: "https://api.openai.com/v1", logo: "openai.svg", url: "https://platform.openai.com/api-keys", note: "GPT, Codex and image models." },
-  { key: "google", name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", logo: "gemini-color.svg", url: "https://aistudio.google.com/apikey", note: "Gemini models." },
-  { key: "xai", name: "xAI (Grok)", baseUrl: "https://api.x.ai/v1", logo: "xai.svg", url: "https://console.x.ai/", note: "Grok chat and image models." },
-  { key: "mistral", name: "Mistral", baseUrl: "https://api.mistral.ai/v1", logo: "mistral-color.svg", url: "https://console.mistral.ai/api-keys", note: "Mistral and Codestral." },
-  { key: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", logo: "deepseek-color.svg", url: "https://platform.deepseek.com/api_keys", note: "DeepSeek models." },
-  { key: "together", name: "Together AI", baseUrl: "https://api.together.xyz/v1", logo: "together-color.svg", url: "https://api.together.ai/settings/api-keys", note: "Open models and image models." },
-  { key: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", logo: "openrouter-color.svg", url: "https://openrouter.ai/settings/keys", note: "Many companies behind one key." },
-  { key: "replicate", name: "Replicate", baseUrl: "https://api.replicate.com/v1", logo: "replicate.svg", url: "https://replicate.com/account/api-tokens", note: "Image and video generation.", media: true },
-  { key: "fal", name: "fal", baseUrl: "https://queue.fal.run", logo: "fal-color.svg", url: "https://fal.ai/dashboard/keys", note: "Image and video generation.", media: true },
+  { key: "anthropic", kinds: "chat", name: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", logo: "anthropic.svg", url: "https://console.anthropic.com/settings/keys", note: "Claude models." },
+  { key: "openai", kinds: "chat,image", name: "OpenAI (GPT and Codex)", baseUrl: "https://api.openai.com/v1", logo: "openai.svg", url: "https://platform.openai.com/api-keys", note: "GPT, Codex and image models." },
+  { key: "google", kinds: "chat,image,video", name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", logo: "gemini-color.svg", url: "https://aistudio.google.com/apikey", note: "Gemini models." },
+  { key: "xai", kinds: "chat,image", name: "xAI (Grok)", baseUrl: "https://api.x.ai/v1", logo: "xai.svg", url: "https://console.x.ai/", note: "Grok chat and image models." },
+  { key: "mistral", kinds: "chat", name: "Mistral", baseUrl: "https://api.mistral.ai/v1", logo: "mistral-color.svg", url: "https://console.mistral.ai/api-keys", note: "Mistral and Codestral." },
+  { key: "deepseek", kinds: "chat", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", logo: "deepseek-color.svg", url: "https://platform.deepseek.com/api_keys", note: "DeepSeek models." },
+  { key: "together", kinds: "chat,image", name: "Together AI", baseUrl: "https://api.together.xyz/v1", logo: "together-color.svg", url: "https://api.together.ai/settings/api-keys", note: "Open models and image models." },
+  { key: "openrouter", kinds: "chat", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", logo: "openrouter-color.svg", url: "https://openrouter.ai/settings/keys", note: "Many companies behind one key." },
+  { key: "replicate", kinds: "image,video,edit,3d", name: "Replicate", baseUrl: "https://api.replicate.com/v1", logo: "replicate.svg", url: "https://replicate.com/account/api-tokens", note: "Image and video generation.", media: true },
+  { key: "fal", kinds: "image,video,edit,3d", name: "fal", baseUrl: "https://queue.fal.run", logo: "fal-color.svg", url: "https://fal.ai/dashboard/keys", note: "Image and video generation.", media: true },
 ];
+
+// Content platforms listed with their official logo and sign-up page. RawaQ routes image and video only through Replicate, fal and OpenAI-compatible
+// image endpoints, so these have no Connect form: they link to the provider's own page to register or get an API key.
+const MEDIA_ONLY = [
+  ["stability", "Stability AI", "image,edit,3d", "stability-color.svg", "https://platform.stability.ai/account/keys", "Stable Diffusion images, editing and 3D."],
+  ["bfl", "Black Forest Labs (FLUX)", "image,edit", "bfl.svg", "https://dashboard.bfl.ai/", "FLUX image generation and editing."],
+  ["ideogram", "Ideogram", "image,edit", "ideogram.svg", "https://developer.ideogram.ai/", "Images with readable text."],
+  ["recraft", "Recraft", "image,edit", "recraft.svg", "https://www.recraft.ai/", "Images and vector graphics."],
+  ["krea", "Krea", "image,video", "krea.svg", "https://www.krea.ai/", "Images and video."],
+  ["freepik", "Freepik API", "image,video,edit", "freepik.svg", "https://www.freepik.com/api", "Image, video and editing endpoints."],
+  ["adobe", "Adobe Firefly Services", "image,edit,video", "adobe-color.svg", "https://developer.adobe.com/firefly-services/", "Firefly image, edit and video APIs."],
+  ["luma", "Luma AI", "video,image,3d", "luma-color.svg", "https://lumalabs.ai/api", "Dream Machine video and images."],
+  ["runway", "Runway", "video,edit", "runway.svg", "https://dev.runwayml.com/", "Video generation and editing."],
+  ["pika", "Pika", "video", "pika.svg", "https://pika.art/", "Video generation."],
+  ["kling", "Kling AI", "video,image", "kling-color.svg", "https://klingai.com/", "Video generation."],
+  ["hailuo", "Hailuo (MiniMax)", "video,image", "hailuo-color.svg", "https://www.minimax.io/", "Video generation."],
+  ["vidu", "Vidu", "video", "vidu-color.svg", "https://www.vidu.com/", "Video generation."],
+  ["pixverse", "PixVerse", "video", "pixverse-color.svg", "https://pixverse.ai/", "Video generation."],
+  ["hedra", "Hedra", "video", "hedra.svg", "https://www.hedra.com/", "Talking-character video."],
+  ["lightricks", "Lightricks (LTX)", "video,edit", "lightricks.svg", "https://ltx.studio/", "LTX video models."],
+  ["wavespeed", "WaveSpeedAI", "image,video,edit", "wavespeed.svg", "https://wavespeed.ai/", "Fast image and video model hosting."],
+  ["novita", "Novita AI", "image,video,3d", "novita-color.svg", "https://novita.ai/", "Image, video and model hosting."],
+  ["cloudinary", "Cloudinary", "edit,image,video", "cloudinary.svg", "https://cloudinary.com/", "Media editing and transformation."],
+  ["meshy", "Meshy", "3d", "meshy-color.svg", "https://www.meshy.ai/", "Text and image to 3D."],
+  ["tripo", "Tripo", "3d", "tripo-color.svg", "https://www.tripo3d.ai/", "Text and image to 3D."],
+].map(([key, name, kinds, logo, url, note]) => ({ key, name, kinds, logo, url, note, linkOnly: true }));
+const KINDS = [["all", "All"], ["chat", "Chat"], ["image", "Image"], ["video", "Video"], ["edit", "Editing and montage"], ["3d", "3D"]];
+const ALL_PAID = () => [...PAID_PROVIDERS, ...MEDIA_ONLY];
 
 const paidKey = (key) => `${key}-paid`;
 
@@ -49,7 +77,7 @@ export async function render() {
   const section = content.querySelector(".section-status");
   if (!S.authState) { section.innerHTML = `<button class="primary-button" id="paid-sign-in">${escapeHtml(t("signIn"))}</button>`; section.querySelector("button").addEventListener("click", () => openAuth("login")); return; }
   section.innerHTML = `<section class="panel"><h2>Spending</h2><div id="paid-spend"></div></section>
-    <section class="panel"><h2>Paid providers</h2><p class="st-note">Each uses your own API key from that company. A ChatGPT or Claude subscription is not an API key.</p><div class="pv-grid" id="paid-cards"></div></section>
+    <section class="panel"><h2>Paid providers</h2><p class="st-note">Each uses your own API key from that company. Cards marked "Not routed yet" only link to the provider\u2019s own sign-up page. A ChatGPT or Claude subscription is not an API key.</p><div class="paid-filter" role="group" aria-label="Filter by kind of model">${KINDS.map(([k, l]) => `<button type="button" class="paid-chip" data-kind="${k}">${l}</button>`).join("")}</div><div class="pv-grid" id="paid-cards"></div></section>
     <section class="panel"><h2>Image and video models</h2><p class="st-note">Enter the price of one run from the provider's pricing page. Every run is counted against the monthly limit.</p><div id="paid-media"></div></section>`;
   await renderPaidPanel(section.querySelector("#paid-spend"));
   await Promise.all([renderCards(section.querySelector("#paid-cards")), renderMedia(section.querySelector("#paid-media"))]);
@@ -61,14 +89,20 @@ async function renderCards(grid) {
   const byKey = new Map(saved.map((p) => [p.key, p]));
   const card = (p) => {
     const has = byKey.has(paidKey(p.key));
-    return `<article class="pv-card"><header><img class="paid-logo" src="/assets/providers/${p.logo}" alt="" width="28" height="28"/><div><strong>${escapeHtml(p.name)}</strong>
+    if (p.linkOnly) return `<article class="pv-card" data-kinds="${p.kinds}"><header><img class="paid-logo" src="/assets/providers/${p.logo}" alt="" width="28" height="28"/><div><strong>${escapeHtml(p.name)}</strong>
+      <span class="pv-status off"><i></i>Not routed yet</span></div></header><p>${escapeHtml(p.note)}</p>
+      <footer><a class="pv-docs" href="${p.url}" target="_blank" rel="noopener noreferrer">Register or get an API key</a></footer></article>`;
+    return `<article class="pv-card" data-kinds="${p.kinds}"><header><img class="paid-logo" src="/assets/providers/${p.logo}" alt="" width="28" height="28"/><div><strong>${escapeHtml(p.name)}</strong>
       <span class="pv-status ${has ? "ok" : "off"}"><i></i>${has ? "Key saved" : "No key"}</span></div></header>
       <p>${escapeHtml(p.note)}</p>
       <form data-key="${p.key}"><input type="password" name="apiKey" autocomplete="off" placeholder="API key" aria-label="API key for ${escapeHtml(p.name)}" required/>
       <button class="primary-button" type="submit">${has ? "Replace key" : "Connect"}</button><p class="pd-msg" role="status"></p></form>
       <footer><a class="pv-docs" href="${p.url}" target="_blank" rel="noopener noreferrer">Get an API key</a></footer></article>`;
   };
-  grid.innerHTML = PAID_PROVIDERS.map(card).join("");
+  grid.innerHTML = ALL_PAID().map(card).join("");
+  const bar = grid.parentElement.querySelector(".paid-filter");
+  const apply = (kind) => { bar.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === kind))); grid.querySelectorAll(".pv-card").forEach((c) => { c.hidden = kind !== "all" && !c.dataset.kinds.split(",").includes(kind); }); };
+  bar.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => apply(b.dataset.kind))); apply("all");
   grid.querySelectorAll("form").forEach((form) => form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const preset = PAID_PROVIDERS.find((p) => p.key === form.dataset.key);

@@ -1,5 +1,4 @@
 // Providers: one card per API-key provider. Connected providers show a green status, the rest red.
-import { mountFlow } from "../flow.js";
 import { catalog } from "../provider-catalog.js";
 import { connectProvider, customPreset, ensureConnectionsAllowed, isConnected } from "../provider-connect-flow.js";
 import { generatedMark } from "../provider-identity.js";
@@ -39,7 +38,6 @@ export async function renderProviders() {
       <input name="baseUrl" type="url" placeholder="API address, for example https://host/v1" aria-label="API address" required/>
       <input name="apiKey" type="password" autocomplete="off" placeholder="API key" aria-label="API key" required/>
       <button class="primary-button" type="submit">Connect</button><p class="pd-msg" role="status"></p></form></details>`;
-  void mountFlow(section);
   section.querySelector("#pv-custom form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.currentTarget, button = form.querySelector("button"), msg = form.querySelector(".pd-msg");

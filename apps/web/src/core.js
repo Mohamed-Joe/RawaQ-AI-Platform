@@ -37,7 +37,7 @@ import { providerPresets, getProviderPreset } from "./provider-presets.js";
 
 import { providerDirectory, connectorDirectory, integrationDirectory } from "./ecosystem-catalog.js";
 
-export const pages = ["dashboard", "projects", "agents", "provider-directory", "models", "providers", "paid", "connectors", "integrations", "mcp", "routing", "executions", "devices", "workspaces", "workflows", "monitoring", "users", "roles", "sessions", "settings", "profile"];
+export const pages = ["dashboard", "projects", "agents", "provider-directory", "models", "providers", "paid", "third-party", "connectors", "integrations", "mcp", "routing", "executions", "devices", "workspaces", "workflows", "monitoring", "users", "roles", "sessions", "settings", "profile"];
 
 export const providerTypesByKey = new Map();
 
@@ -47,11 +47,11 @@ export const copy = {
   },
 };
 
-Object.assign(copy.en, { paid: "Paid providers", paidTitle: "Paid providers", paidDesc: "Your own paid API keys, kept apart from the free models.", providerDirectory: "Provider directory", connectors: "Connectors", integrations: "Integrations", mcp: "MCP servers" });
+Object.assign(copy.en, { thirdParty: "Third-party platforms", thirdPartyTitle: "Third-party platforms", thirdPartyDesc: "Other AI platforms and tools used next to RawaQ, with links to their official sites.", paid: "Paid providers", paidTitle: "Paid providers", paidDesc: "Your own paid API keys, kept apart from the free models.", providerDirectory: "Provider directory", connectors: "Connectors", integrations: "Integrations", mcp: "MCP servers" });
 
 export const pageMeta = {
   profile: ["profileTitle", "◍"], 
-  "provider-directory": ["providerDirectory", "◈"], connectors: ["connectors", "⌘"], integrations: ["integrations", "⌬"], mcp: ["mcp", "⌘"], dashboard: ["overview", "⌂"], projects: ["projectTitle", "▦"], agents: ["agentTitle", "✳"], models: ["modelTitle", "◈"], providers: ["providerTitle", "⌘"], paid: ["paidTitle", "$"], routing: ["routingTitle", "⤳"], executions: ["executionsTitle", "▷"], devices: ["devices", "⌁"], workspaces: ["workspaces", "▣"], workflows: ["workflowsTitle", "⑂"], monitoring: ["monitoringTitle", "⌁"], users: ["usersTitle", "♙"], roles: ["rolesTitle", "⊞"], sessions: ["sessionsTitle", "◷"], settings: ["settingsTitle", "⚙"]
+  "provider-directory": ["providerDirectory", "◈"], "third-party": ["thirdParty", "⌬"], connectors: ["connectors", "⌘"], integrations: ["integrations", "⌬"], mcp: ["mcp", "⌘"], dashboard: ["overview", "⌂"], projects: ["projectTitle", "▦"], agents: ["agentTitle", "✳"], models: ["modelTitle", "◈"], providers: ["providerTitle", "⌘"], paid: ["paidTitle", "$"], routing: ["routingTitle", "⤳"], executions: ["executionsTitle", "▷"], devices: ["devices", "⌁"], workspaces: ["workspaces", "▣"], workflows: ["workflowsTitle", "⑂"], monitoring: ["monitoringTitle", "⌁"], users: ["usersTitle", "♙"], roles: ["rolesTitle", "⊞"], sessions: ["sessionsTitle", "◷"], settings: ["settingsTitle", "⚙"]
 };
 
 export const extraCopy = {
@@ -120,7 +120,7 @@ export function brandMark(name) {
 }
 
 export function renderSection(page, title, icon) {
-  const descriptionKey = { projects: "projectDesc", agents: "agentDesc", models: "modelDesc", providers: "providerDesc", paid: "paidDesc", routing: "routingDesc", executions: "executionsDesc", workflows: "workflowsDesc", monitoring: "monitoringDesc", settings: "settingsDesc" }[page] || `${page}Desc`;
+  const descriptionKey = { projects: "projectDesc", agents: "agentDesc", models: "modelDesc", providers: "providerDesc", paid: "paidDesc", "third-party": "thirdPartyDesc", routing: "routingDesc", executions: "executionsDesc", workflows: "workflowsDesc", monitoring: "monitoringDesc", settings: "settingsDesc" }[page] || `${page}Desc`;
   const description = t(descriptionKey);
   content.innerHTML = `<section class="page-heading"><div><div class="eyebrow"><span class="heading-icon">${icon}</span>${escapeHtml(t("sections"))}</div><h1>${escapeHtml(title)}</h1><p class="lead">${escapeHtml(description)}</p></div>${page === "projects" ? `<button class="primary-button disabled-button" title="${escapeHtml(t("apiNeeded"))}" aria-disabled="true">＋ ${escapeHtml(t("newProject"))}</button>` : ""}</section><section class="panel section-status"><div class="empty-illustration">${icon}</div><h2>${escapeHtml(t("emptyTitle"))}</h2><p>${escapeHtml(t("emptyText"))}</p><div class="section-connection"><span class="status-dot"></span><span>${escapeHtml(t("apiOffline"))}</span></div></section>${S.authState ? "" : `<section class="panel info-panel"><div class="info-icon">ⓘ</div><div><h3>${escapeHtml(t("apiBoundary"))}</h3><p>${escapeHtml(t("noBackendFeature"))}</p></div></section>`}`;
 }
