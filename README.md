@@ -1,141 +1,94 @@
 <p align="center">
-  <img src="apps/web/assets/rawaq-ai-brand-logo.svg" alt="RawaQ AI" width="560">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="apps/web/assets/rawaq-ai-logo-light.svg">
+    <img src="apps/web/assets/rawaq-ai-logo-dark.svg" alt="RawaQ AI" width="520">
+  </picture>
 </p>
 
-<p align="center"><b>One self-hosted gateway for free AI models.</b><br>Connect your own provider keys, chat in the terminal or the desktop app, manage everything in the web console.</p>
+<p align="center"><b>One self-hosted gateway for free AI models.</b></p>
 
 <p align="center">
-  <img src="docs/os/linux.svg" alt="Linux" width="44">&nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="docs/os/macos.svg" alt="macOS" width="44">&nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="docs/os/windows.svg" alt="Windows" width="44">
+  <img src="docs/os/linux.svg" alt="Linux" width="40">&nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="docs/os/macos.svg" alt="macOS" width="40">&nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="docs/os/windows.svg" alt="Windows" width="40">
 </p>
-
-<p align="center"><b>Version 1.0.0</b> · first release · Apache-2.0</p>
 
 <p align="center">
-  <a href="#screenshots">Screenshots</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#download-and-release">Download</a> ·
-  <a href="#providers">Providers</a> ·
-  <a href="#connecting-outside-tools">Connections</a> ·
-  <a href="#commands">Commands</a> ·
-  <a href="#versions-and-support">Support</a>
+  <a href="#install"><img src="https://img.shields.io/badge/Install-161b22?style=for-the-badge&logo=npm&logoColor=58a6ff" alt="Install"></a>
+  <a href="#desktop"><img src="https://img.shields.io/badge/Desktop-161b22?style=for-the-badge&logo=electron&logoColor=58a6ff" alt="Desktop"></a>
+  <a href="#console"><img src="https://img.shields.io/badge/Web%20console-161b22?style=for-the-badge&logo=googlechrome&logoColor=58a6ff" alt="Web console"></a>
+  <a href="#providers"><img src="https://img.shields.io/badge/Providers-161b22?style=for-the-badge&logo=openai&logoColor=58a6ff" alt="Providers"></a>
+  <a href="#connections"><img src="https://img.shields.io/badge/Connections-161b22?style=for-the-badge&logo=zapier&logoColor=58a6ff" alt="Connections"></a>
+  <a href="#commands"><img src="https://img.shields.io/badge/Commands-161b22?style=for-the-badge&logo=gnubash&logoColor=58a6ff" alt="Commands"></a>
+  <a href="#developers"><img src="https://img.shields.io/badge/Developers-161b22?style=for-the-badge&logo=github&logoColor=58a6ff" alt="Developers"></a>
 </p>
-
-## Screenshots
-
-The real interfaces, filled with demo data.
-
-### Terminal
-
-<p align="center"><img src="docs/screenshots/terminal.png" alt="RawaQ AI terminal chat" width="720"></p>
-
-Pinned logo, a chat box, `/` commands, folder trust before any file is read, and `/attach` for text, Word, pictures and video frames.
-
-### Desktop app
-
-<p align="center"><img src="docs/screenshots/desktop-chat.png" alt="Desktop chat" width="880"></p>
-
-<p align="center"><img src="docs/screenshots/desktop-settings.png" alt="Desktop settings" width="880"></p>
-
-### Web admin console
-
-<p align="center"><img src="docs/screenshots/web-dashboard.png" alt="Overview" width="880"></p>
-
-<p align="center"><img src="docs/screenshots/web-providers.png" alt="Providers" width="880"></p>
-
-<p align="center"><img src="docs/screenshots/web-models.png" alt="Models" width="880"></p>
-
-<p align="center"><img src="docs/screenshots/web-integrations.png" alt="Integrations" width="880"></p>
-
-<p align="center"><img src="docs/screenshots/web-settings.png" alt="Settings" width="880"></p>
-
-
-## What it is
 
 RawaQ AI sits between your projects and AI providers. Every request goes through one gateway that picks an eligible free model, checks that it answers, enforces its quota and records usage. There is no paid tier. Agents act only through roles, skills and approvals that you control; a workflow that needs approval pauses and resumes from the same step.
 
-## Project layout
+<a name="install"></a>
 
-| Path | What it is |
+## <img src="docs/icons/package.svg" width="24" alt=""> Install
+
+RawaQ AI ships as **one npm package**, `rawaq-ai`, installed globally. It contains the terminal, the server, the web console and the database migrations.
+
+> **Not published yet.** The command below works once version 1.0.0 is on npm.
+
+```bash
+npm install --global rawaq-ai
+rawaq start
+```
+
+| | |
 |---|---|
-| `apps/web/` | Web admin console (browser) |
-| `apps/desktop/` | Desktop chat app (Electron) |
-| `apps/terminal/` | Terminal: the `rawaq` command, installer and packaging |
-| `apps/api/` | Server: API, gateway, database schema and migrations |
-| `services/ai-runtime/` | Paired-device runtime (run separately) |
-| `packages/config/`, `packages/contracts/`, `packages/shared/` | Shared libraries |
-| `docs/` | Screenshots and logos used by this page |
-| `.github/` | CI, security scans, desktop and npm release workflows |
+| Requirements | Node.js 22+ with npm |
+| Systems | Linux, macOS, Windows (verified on Linux) |
+| First run | sets up a local PostgreSQL, applies migrations, creates the administrator account and opens the console |
+| Update | `rawaq update` |
+| Remove | `rawaq uninstall`, then `npm uninstall --global rawaq-ai` |
 
-The three applications share no code with each other. All of them talk to the same local API.
+<a name="desktop"></a>
 
-## The three applications
+## <img src="docs/icons/monitor.svg" width="24" alt=""> Desktop app
 
-| | Web admin | Terminal | Desktop |
-|---|---|---|---|
-| Folder | `apps/web` | `apps/terminal` | `apps/desktop` |
-| For | Providers, keys, models, projects, agents, approvals, settings | Install and run the platform, chat, scripts | Chat |
-| Start | `rawaq open` | `rawaq` | `npm start` in `apps/desktop` |
-| Address | `http://127.0.0.1:4173` | none | native window |
+A chat app for the platform. It needs the `rawaq` command on the same computer.
 
-The API listens on `http://127.0.0.1:3000`. Details: [web](apps/web/README.md), [terminal](apps/terminal/README.md), [desktop](apps/desktop/README.md).
-
-## Install
-
-Requires Node.js 22+, Git and pnpm 9.12 (`corepack enable`). The packages are **not published on npm**, so install from source.
-
-```bash
-git clone https://github.com/Mohamed-Joe/RawaQ-AI-Platform.git
-cd RawaQ-AI-Platform
-pnpm install --frozen-lockfile
-pnpm prisma:generate
-pnpm cli:build
-node apps/terminal/bin/rawaq.js start
-```
-
-The last command sets up a local PostgreSQL, applies migrations, creates the administrator account (no sign-up form) and opens the console. To use a PostgreSQL server you control, first run `node apps/terminal/bin/rawaq.js install --admin-database-url URL`.
-
-Then, in the console, paste a provider key and press Connect (see [Providers](#providers)).
-
-### Run it every day
-
-```bash
-npm install --global ./apps/terminal   # after `pnpm cli:build`; gives the `rawaq` command
-rawaq start        # services
-rawaq open         # web console, http://127.0.0.1:4173
-rawaq              # chat in the terminal
-```
-
-Desktop app:
-
-```bash
-cd apps/desktop
-npm install
-npm start
-```
-
-## Download and release
-
-| Way | How |
-|---|---|
-| Clone | `git clone https://github.com/Mohamed-Joe/RawaQ-AI-Platform.git` |
-| ZIP of the source | **Code → Download ZIP** on the repository page |
-| Desktop installers | the [Releases](https://github.com/Mohamed-Joe/RawaQ-AI-Platform/releases) page, once 1.0.0 is published |
-
-| System | Desktop installer |
+| System | Installer |
 |---|---|
 | <img src="docs/os/linux.svg" alt="" width="16"> Linux (x64) | AppImage, deb, rpm |
 | <img src="docs/os/macos.svg" alt="" width="16"> macOS (Apple silicon and Intel) | dmg, zip |
 | <img src="docs/os/windows.svg" alt="" width="16"> Windows (x64) | setup .exe |
 
-Installers are built by GitHub Actions for a `v*` tag. They are unsigned, so macOS and Windows show a warning. The desktop app needs the `rawaq` command installed on the same computer.
+Installers will be on the [Releases](https://github.com/Mohamed-Joe/RawaQ-AI-Platform/releases) page. They are unsigned.
 
-### Updates
+<p align="center"><img src="docs/screenshots/desktop-chat.png" alt="Desktop chat" width="880"></p>
+<p align="center"><img src="docs/screenshots/desktop-settings.png" alt="Desktop settings" width="880"></p>
 
-The terminal checks a git checkout for new commits. It shows where they come from and what changed, and installs them only after you choose to trust them (`/update`).
+<a name="console"></a>
 
-## Providers
+## <img src="docs/icons/layout-dashboard.svg" width="24" alt=""> Web console
+
+`rawaq open` opens it at `http://127.0.0.1:4173`: providers, keys, models, projects, agents, approvals and settings.
+
+<p align="center"><img src="docs/screenshots/web-dashboard.png" alt="Overview" width="880"></p>
+
+<details>
+<summary>More screens</summary>
+
+<p align="center"><img src="docs/screenshots/web-providers.png" alt="providers" width="880"></p>
+
+<p align="center"><img src="docs/screenshots/web-models.png" alt="models" width="880"></p>
+
+<p align="center"><img src="docs/screenshots/web-integrations.png" alt="integrations" width="880"></p>
+
+<p align="center"><img src="docs/screenshots/web-settings.png" alt="settings" width="880"></p>
+
+</details>
+
+<sub>Screens show demo data.</sub>
+
+<a name="providers"></a>
+
+## <img src="docs/icons/plug.svg" width="24" alt=""> Providers
 
 Providers are third-party services. You create an account and a key with them; their terms, limits and availability are theirs.
 
@@ -146,7 +99,9 @@ Providers are third-party services. You create an account and a key with them; t
 
 **Local models:** Ollama, LM Studio, vLLM and SGLang run on your own computer and need no API key. Start the server, then press Connect. Local gateways such as LiteLLM can be connected the same way. No model is downloaded for you.
 
-## Connecting outside tools
+<a name="connections"></a>
+
+## <img src="docs/icons/link.svg" width="24" alt=""> Connections
 
 **Your own apps and editors.** The local API speaks OpenAI and Anthropic shapes, with a RawaQ project key sent as `x-api-key` or `Authorization: Bearer`:
 
@@ -184,7 +139,9 @@ npm run dist:linux   # or dist:win, dist:mac; output in release/
 
 Installers are unsigned. The app needs the `rawaq` command already installed.
 
-## Commands
+<a name="commands"></a>
+
+## <img src="docs/icons/terminal.svg" width="24" alt=""> Commands
 
 `rawaq help` is the complete, always-current list.
 
@@ -196,9 +153,11 @@ Installers are unsigned. The app needs the `rawaq` command already installed.
 | Chat | `rawaq`, `rawaq -p "question"` |
 | Catalog (after `rawaq login`) | `skills`, `roles`, `plugins`, `agents`, `providers`, `models`, `verify`, `approvals`, `plan` |
 
-`rawaq update` and `rawaq rollback` need published npm versions, so they do not work at present; use `/update` in the terminal chat from a git checkout.
+`update` and `rollback` work with versions published on npm.
 
-## Data
+<a name="data"></a>
+
+## <img src="docs/icons/database.svg" width="24" alt=""> Data
 
 | What | Linux | macOS | Windows |
 |---|---|---|---|
@@ -207,7 +166,9 @@ Installers are unsigned. The app needs the `rawaq` command already installed.
 
 `RAWAQ_HOME` moves everything to one folder.
 
-## How it works
+<a name="security"></a>
+
+## <img src="docs/icons/shield.svg" width="24" alt=""> How it works and security
 
 1. A user, workflow step or agent sends a request to a project. Nothing talks to a provider directly.
 2. The gateway filters models by capability and context window, ranks them, and re-checks the choice: provider healthy, model enabled, proven free, quota.
@@ -216,7 +177,48 @@ Installers are unsigned. The app needs the `rawaq` command already installed.
 
 Projects and tenants are separated by PostgreSQL row-level security.
 
-## Development
+See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md).
+
+<a name="developers"></a>
+
+## <img src="docs/icons/code.svg" width="24" alt=""> Developers
+
+Cloning the repository is for working on the source code. It is not how the product is installed.
+
+```bash
+git clone https://github.com/Mohamed-Joe/RawaQ-AI-Platform.git
+cd RawaQ-AI-Platform
+corepack enable
+pnpm install --frozen-lockfile
+pnpm prisma:generate
+pnpm cli:build
+```
+
+Needs Git and pnpm 9.12. Run from source with `node apps/terminal/bin/rawaq.js start`; build the package file with `npm pack` in `apps/terminal`.
+
+| Path | What it is |
+|---|---|
+| `apps/web/` | Web admin console (browser) |
+| `apps/desktop/` | Desktop chat app (Electron) |
+| `apps/terminal/` | Terminal: the `rawaq` command, installer and packaging |
+| `apps/api/` | Server: API, gateway, database schema and migrations |
+| `services/ai-runtime/` | Paired-device runtime (run separately) |
+| `packages/config/`, `packages/contracts/`, `packages/shared/` | Shared libraries |
+| `docs/` | Screenshots and logos used by this page |
+| `.github/` | CI, security scans, desktop and npm release workflows |
+
+The three applications share no code with each other. All of them talk to the same local API.
+
+## The three applications
+
+| | Web admin | Terminal | Desktop |
+|---|---|---|---|
+| Folder | `apps/web` | `apps/terminal` | `apps/desktop` |
+| For | Providers, keys, models, projects, agents, approvals, settings | Install and run the platform, chat, scripts | Chat |
+| Start | `rawaq open` | `rawaq` | `npm start` in `apps/desktop` |
+| Address | `http://127.0.0.1:4173` | none | native window |
+
+The API listens on `http://127.0.0.1:3000`. Details: [web](apps/web/README.md), [terminal](apps/terminal/README.md), [desktop](apps/desktop/README.md).
 
 | Task | Command |
 |---|---|
@@ -227,19 +229,17 @@ Projects and tenants are separated by PostgreSQL row-level security.
 
 The repository holds no automated tests; they are kept outside it.
 
-## Versions and support
+<a name="support"></a>
 
-| Version | Date | Notes |
-|---|---|---|
-| 1.0.0 | December 2026 | First version |
+## <img src="docs/icons/life-buoy.svg" width="24" alt=""> Versions and support
 
-Requirements: Node.js 22+, Git, pnpm 9.12. Questions and bugs: [GitHub issues](https://github.com/Mohamed-Joe/RawaQ-AI-Platform/issues). Security reports: see [SECURITY.md](SECURITY.md).
+| Version | Status |
+|---|---|
+| 1.0.0 | First version, not yet published |
 
-Verified by the project on Linux; CI also builds on Windows and macOS. Desktop installers are unsigned and not yet verified on clean machines. Live streaming and several providers have not been tested with real keys. Picture input has not been tested with a real provider. Terminal updates have not been applied end to end.
+Questions and bugs: [GitHub issues](https://github.com/Mohamed-Joe/RawaQ-AI-Platform/issues). Desktop installers are not yet verified on clean machines. Live streaming, several providers and picture input have not been tested with real keys.
 
-## Security and license
-
-See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md). Licensed under Apache-2.0.
+Licensed under [Apache-2.0](LICENSE).
 
 © 2027 RawaQ AI Platform. All rights reserved.
 

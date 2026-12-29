@@ -2,18 +2,14 @@
 
 Install, run, update and manage [RawaQ AI](https://softwaredeveloperai.cloud) from npm. One package contains the API, the web console, database migrations and the `rawaq` command.
 
-This package is not on npm. Build it from a source checkout, then install the file:
-
 ```bash
-pnpm install --frozen-lockfile && pnpm prisma:generate
-cd apps/terminal && npm pack
-npm install --global ./rawaq-ai-1.0.0.tgz
+npm install --global rawaq-ai
 rawaq start
 ```
 
-Requirements: Node.js 22+ with npm (Linux, macOS or Windows). `rawaq` sets up its own local PostgreSQL; `rawaq install --admin-database-url URL` uses a server you control instead. It never downloads AI models and never drops an external database.
+Not published yet: the command works once version 1.0.0 is on npm.
 
-![Terminal](../../docs/screenshots/terminal.png)
+Requirements: Node.js 22+ with npm (Linux, macOS or Windows). `rawaq` sets up its own local PostgreSQL; `rawaq install --admin-database-url URL` uses a server you control instead. It never downloads AI models and never drops an external database.
 
 ## Commands
 
