@@ -97,6 +97,10 @@ Providers are third-party services. You create an account and a key with them; t
 3. Paste the key and press **Connect**. The key is stored encrypted.
 4. **Models** lists what you can use. Only models proven free are called, unless a request names a paid one you turned on under **Paid providers**.
 
+**Paid providers and content platforms:** the **Paid providers** page lists chat, image, video, editing and 3D platforms with their official logos and a filter by kind. Replicate and fal (and OpenAI-compatible image endpoints) can be connected with an API key; the other platforms are marked "Not routed yet" and link to their own sign-up page. **Third-party platforms** is a directory of other AI tools with links to their official sites. **Overview > Live activity** shows the providers that passed their last test and the request path to each.
+
+**Terminal:** a large paste (1500 characters or 15 lines) shows as one short tag and is also saved as a text file in the RawaQ data folder; the full text is still sent. Layouts follow the real terminal width.
+
 **Local models:** Ollama, LM Studio, vLLM and SGLang run on your own computer and need no API key. Start the server, then press Connect. Local gateways such as LiteLLM can be connected the same way. No model is downloaded for you.
 
 <a name="connections"></a>
