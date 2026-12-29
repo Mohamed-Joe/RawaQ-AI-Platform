@@ -13,6 +13,7 @@ import * as remote from "./remote.js";
 import * as commands from "./commands.js";
 import { readAttachment, readWebPage } from "./attach.js";
 import { loadMemory, remember, saveMemory } from "./memory.js";
+import { signature } from "./signature.js";
 import { MarkdownStream, banner, bubble, c, color, fit, gradient, frameWidth, notice, panel, section, spinner, table } from "./ui.js";
 import { compose } from "./composer.js";
 import { applyUpdate, checkUpdate } from "./update.js";
@@ -454,7 +455,7 @@ export async function chat(args) {
     const home = process.env.HOME && cwd.startsWith(process.env.HOME) ? `~${cwd.slice(process.env.HOME.length)}` : cwd;
     const recent = latest.slice(0, 3).map((t) => c.dim(`• ${t.replace(/\s+/g, " ").slice(0, 60)}`));
     out(banner({ version: VERSION, lines: [`${c.dim("model     ")} ${c.bold(ctx.model)}`, `${c.dim("directory ")} ${home}`, `${c.dim("access    ")} ${c.green("free models only")}`], tips: [c.bold("Start here"), "Type a message, or / for every command.", `${c.accent("/model")}   choose a model`, `${c.accent("/resume")}  continue a conversation`, `${c.accent("/attach")}  add a file or picture`, "", c.bold("Recent"), ...(recent.length ? recent : [c.dim("No saved conversations yet.")])] }));
-    out(`  ${gradient("© 2027 RawaQ AI Platform by Mr. Joe")}`);
+    out(signature());
   };
   showStart();
 
