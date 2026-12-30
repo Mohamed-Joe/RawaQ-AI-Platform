@@ -91,9 +91,33 @@ export async function renderProjectDetail(projectId) {
     document.querySelector("#project-ai-model-select").addEventListener("change", updateProjectModelMark);
     void loadProjectExecutionModels();
     renderProjectConnectionPanel(project);
+    renderProjectEditPanel(project);
     renderProjectApiKeysPanel(projectId);
     renderProjectGovernancePanel(projectId);
   } catch (error) { content.innerHTML = `<section class="panel loading-state error-state">${escapeHtml(error.message)}</section><button class="text-button" id="back-projects">${escapeHtml(t("backProjects"))}</button>`; document.querySelector("#back-projects").addEventListener("click", () => { S.activeProjectId = null; void renderProjects(); }); }
+}
+
+export function renderProjectEditPanel(project) {
+  const STATUS = ["DRAFT", "ACTIVE", "ON_HOLD", "COMPLETED", "ARCHIVED", "CANCELLED"];
+  const anchor = document.querySelector("#project-connect-panel") || content.querySelector(".page-heading");
+  anchor.insertAdjacentHTML("afterend", `<section class="panel tasks-panel" id="project-edit-panel"><div class="panel-heading"><div><div class="eyebrow">Settings</div><h2>Edit this project</h2></div></div>
+    <form class="st-form" id="project-edit-form">
+      <label class="af-field"><span>Name</span><input name="name" required minlength="2" maxlength="160" value="${escapeHtml(project.name)}"/></label>
+      <label class="af-field"><span>Description</span><textarea name="description" rows="3" maxlength="10000">${escapeHtml(project.description || "")}</textarea></label>
+      <label class="af-field"><span>Status</span><select name="status">${STATUS.map((x) => `<option value="${x}"${x === project.status ? " selected" : ""}>${x}</option>`).join("")}</select></label>
+      <button class="primary-button" type="submit">Save changes</button>
+    </form></section>`);
+  document.querySelector("#project-edit-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const f = event.currentTarget;
+    try {
+      const updated = await apiRequest(`/api/v1/projects/${encodeURIComponent(project.id)}`, { method: "PATCH", body: { name: f.elements.name.value.trim(), description: f.elements.description.value, status: f.elements.status.value } });
+      Object.assign(project, updated);
+      const h1 = content.querySelector("h1"); if (h1) h1.textContent = project.name;
+      const key = content.querySelector(".project-keyline"); if (key) key.textContent = `${project.key} · ${project.status}`;
+      showToast("Project saved");
+    } catch (error) { showToast(error.message); }
+  });
 }
 
 export function renderProjectConnectionPanel(project) {

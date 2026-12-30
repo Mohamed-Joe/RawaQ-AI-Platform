@@ -1,5 +1,5 @@
 // Warns when a free model's limit is almost used up or used up. The backend enforces the limits; this only tells the user.
-import { S, apiRequest, escapeHtml, navigate } from "./core.js";
+import { S, notices, apiRequest, escapeHtml, navigate } from "./core.js";
 import { icon } from "./icons.js";
 
 const shown = new Set();
@@ -18,11 +18,11 @@ let alerts = [];
 function drawBell() {
   const bell = document.querySelector("#notif-toggle"), list = document.querySelector("#notif-list");
   if (!bell || !list) return;
-  const count = log.length + alerts.length;
+  const count = log.length + alerts.length + notices.length;
   const bad = log.filter((i) => i.state === "EXHAUSTED").length + alerts.filter((a) => a.bad).length;
   bell.dataset.count = String(count); bell.classList.toggle("has", count > 0); bell.classList.toggle("bad", bad > 0);
   bell.setAttribute("aria-label", count ? `Notifications, ${count}` : "Notifications");
-  list.innerHTML = count ? alerts.map((a) => `<a class="quota-item ${a.bad ? "bad" : "warn"}" href="${a.href}" data-notif><strong>${escapeHtml(a.title)}</strong><span>${escapeHtml(a.text)}</span></a>`).join("") + log.map((i) => `<a class="quota-item ${i.state === "EXHAUSTED" ? "bad" : "warn"}" href="/models" data-notif><strong>${i.state === "EXHAUSTED" ? "Free limit reached" : "Free limit almost used"}</strong><span>${escapeHtml(i.provider)} · ${escapeHtml(i.model)}</span><small>${i.used} of ${i.allowed} ${escapeHtml(names[i.limit] || i.limit)} used</small></a>`).join("") : `<p class="pd-empty">No notifications.</p>`;
+  list.innerHTML = count ? notices.map((n) => `<div class="quota-item note"><strong>${escapeHtml(n.text)}</strong><span>${new Date(n.at).toLocaleTimeString()}</span></div>`).join("") + alerts.map((a) => `<a class="quota-item ${a.bad ? "bad" : "warn"}" href="${a.href}" data-notif><strong>${escapeHtml(a.title)}</strong><span>${escapeHtml(a.text)}</span></a>`).join("") + log.map((i) => `<a class="quota-item ${i.state === "EXHAUSTED" ? "bad" : "warn"}" href="/models" data-notif><strong>${i.state === "EXHAUSTED" ? "Free limit reached" : "Free limit almost used"}</strong><span>${escapeHtml(i.provider)} · ${escapeHtml(i.model)}</span><small>${i.used} of ${i.allowed} ${escapeHtml(names[i.limit] || i.limit)} used</small></a>`).join("") : `<p class="pd-empty">No notifications.</p>`;
 }
 
 async function readAlerts() {
@@ -39,6 +39,7 @@ export function setupBell() {
   bell.addEventListener("click", (e) => { e.stopPropagation(); const open = pop.classList.toggle("hidden") === false; bell.setAttribute("aria-expanded", String(open)); });
   document.addEventListener("click", (e) => { if (!e.target.closest?.(".notif")) pop.classList.add("hidden"); });
   pop.addEventListener("click", (e) => { const link = e.target.closest("[data-notif]"); if (!link) return; e.preventDefault(); pop.classList.add("hidden"); navigate(link.getAttribute("href")); });
+  document.addEventListener("rawaq-notice", drawBell);
   drawBell();
 }
 

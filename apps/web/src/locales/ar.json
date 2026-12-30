@@ -870,5 +870,7 @@
 "None connected": "لا يوجد مزوّد متصل",
 "No agent yet": "لا يوجد وكيل بعد",
 "{0} created": "{0} تم إنشاؤه",
-"Open a project": "افتح مشروعًا"
+"Open a project": "افتح مشروعًا",
+"Edit this project": "تعديل هذا المشروع",
+"Project saved": "تم حفظ المشروع"
 }

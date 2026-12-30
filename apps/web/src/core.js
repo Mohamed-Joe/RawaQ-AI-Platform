@@ -329,4 +329,5 @@ export function bindRouteButtons() { content.querySelectorAll("[data-route]").fo
 
 export function escapeHtml(value) { return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]); }
 
-export function showToast(message) { toast.textContent = message; toast.classList.add("visible"); clearTimeout(S.toastTimer); S.toastTimer = setTimeout(() => toast.classList.remove("visible"), 4000); }
+export const notices = [];
+export function showToast(message) { notices.unshift({ text: String(message), at: Date.now() }); notices.length = Math.min(notices.length, 20); document.dispatchEvent(new CustomEvent("rawaq-notice")); toast.textContent = message; toast.classList.add("visible"); clearTimeout(S.toastTimer); S.toastTimer = setTimeout(() => toast.classList.remove("visible"), 4000); }
