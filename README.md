@@ -88,7 +88,9 @@ Installers will be on the [Releases](https://github.com/Mohamed-Joe/RawaQ-AI-Pla
 
 <a name="providers"></a>
 
-### Languages
+<a name="languages"></a>
+
+### <img src="docs/icons/languages.svg" width="20" alt=""> Languages
 
 The web console, the desktop app and the terminal all switch between the same 12 languages: English, 中文, हिन्दी, Español, Français, العربية, বাংলা, Português, Русский, اردو, Deutsch and 日本語. Arabic and Urdu switch the layout to right-to-left. Each language shows its country flag, the language in use is marked, and a short confirmation appears when you switch.
 
@@ -132,7 +134,9 @@ Messages may carry up to 4 inline pictures (PNG, JPEG, WebP, GIF); a model with 
 
 **MCP.** Connecting MCP servers is not available yet.
 
-## Build the package
+<a name="build-the-package"></a>
+
+## <img src="docs/icons/hammer.svg" width="24" alt=""> Build the package
 
 One npm package contains the terminal, the server, the web console and the migrations.
 
@@ -223,7 +227,9 @@ Needs Git and pnpm 9.12. Run from source with `node apps/terminal/bin/rawaq.js s
 
 The three applications share no code with each other. All of them talk to the same local API.
 
-## The three applications
+<a name="the-three-applications"></a>
+
+## <img src="docs/icons/boxes.svg" width="24" alt=""> The three applications
 
 | | Web admin | Terminal | Desktop |
 |---|---|---|---|
