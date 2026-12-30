@@ -1,6 +1,7 @@
 import type { ProviderAdapter } from "./provider.types";
 import type { ProviderRecord } from "./provider.types";
 import { OpenAICompatibleAdapter } from "./openai-compatible.adapter";
+import { TOOL_PROVIDER_TYPE, ToolCliAdapter } from "../integrations/tool-cli";
 
 export class ProviderAdapterRegistry {
   private readonly adapters = new Map<string, ProviderAdapter>();
@@ -20,6 +21,7 @@ export class ProviderAdapterRegistry {
     );
     this.registerFactory("OPENAI_COMPATIBLE", compatibleFactory);
     this.registerFactory("LOCAL_OPENAI_COMPATIBLE", compatibleFactory);
+    this.registerFactory(TOOL_PROVIDER_TYPE, (provider) => new ToolCliAdapter(provider.key));
   }
 
   register(adapter: ProviderAdapter) {

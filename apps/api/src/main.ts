@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { ProviderConnectService } from "./modules/providers/provider-connect.service";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z, ZodError } from "zod";
+import { ToolBridgeService } from "./modules/integrations/tool-bridge.service";
 import { TOOL_KEYS, ToolsService, type ToolKey } from "./modules/integrations/tools.service";
 import { McpService } from "./modules/integrations/mcp.service";
 import { OAuthLinkService, SERVICE_KEYS, type ServiceKey } from "./modules/integrations/oauth-link.service";
@@ -48,6 +49,7 @@ const providers = providerRuntime.management;
 const accountLinks = new OAuthLinkService();
 const mcpServers = new McpService();
 const thirdPartyTools = new ToolsService();
+const toolBridge = new ToolBridgeService();
 const providerConnect = new ProviderConnectService(providers);
 const modelRepository = new PrismaModelRepository();
 const modelSelection = providerRuntime.modelSelection;
@@ -247,7 +249,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     PROVIDER_DESTINATION_NOT_ALLOWED: 400, PROVIDER_HEADERS_INVALID: 400, PROVIDER_KEY_INVALID: 400,
     PROVIDER_MESSAGES_REQUIRED: 400, PROVIDER_INPUT_REQUIRED: 400,
     PROVIDER_CREDENTIAL_MISSING: 409, PROVIDER_MODEL_DISCOVERY_UNSUPPORTED: 409,
-    GITHUB_TOKEN_INVALID: 400, GITHUB_NOT_CONNECTED: 409, GITHUB_REQUEST_FAILED: 502, TOOL_BUSY: 409, TOOL_INSTALL_FAILED: 424, TOOL_INSTALL_TIMEOUT: 424, TOOL_NOT_FOUND: 404, MCP_NOT_FOUND: 404, MCP_LIMIT_REACHED: 409, MCP_CONNECTION_FAILED: 424, MCP_STDIO_REFUSED_AS_ROOT: 403, INTEGRATION_TOKEN_INVALID: 400, INTEGRATION_UNREACHABLE: 502,
+    GITHUB_TOKEN_INVALID: 400, GITHUB_NOT_CONNECTED: 409, GITHUB_REQUEST_FAILED: 502, TOOL_BUSY: 409, TOOL_INSTALL_FAILED: 424, TOOL_INSTALL_TIMEOUT: 424, TOOL_NOT_FOUND: 404, TOOL_SYNC_FAILED: 424, TOOL_NOT_SUPPORTED: 409, MCP_NOT_FOUND: 404, MCP_LIMIT_REACHED: 409, MCP_CONNECTION_FAILED: 424, MCP_STDIO_REFUSED_AS_ROOT: 403, INTEGRATION_TOKEN_INVALID: 400, INTEGRATION_UNREACHABLE: 502,
     PROVIDER_USAGE_UNSUPPORTED: 409, PROVIDER_USAGE_RESPONSE_INVALID: 502,
     PROJECT_PROVIDER_PERMISSION_DENIED: 403, PROVIDER_QUOTA_EXCEEDED: 429,
     // Upstream provider faults are gateway errors, not internal errors.
@@ -865,13 +867,14 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     return;
   }
   if (path === "/api/v1/integrations" && method === "GET") { await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage"); send(response, 200, await accountLinks.list(actor), requestId); return; }
-  if (path === "/api/v1/tools" && method === "GET") { await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage"); send(response, 200, await thirdPartyTools.list(), requestId); return; }
-  const toolMatch = path.match(/^\/api\/v1\/tools\/([a-z]+)(\/install)?$/);
+  if (path === "/api/v1/tools" && method === "GET") { await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage"); { const listed = await thirdPartyTools.list(); const items = await Promise.all(listed.items.map(async (item) => ({ ...item, platform: await toolBridge.status(actor, item.key as ToolKey).catch(() => null) }))); send(response, 200, { items }, requestId); return; } }
+  const toolMatch = path.match(/^\/api\/v1\/tools\/([a-z]+)(\/install|\/sync)?$/);
   if (toolMatch) {
     await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage");
     if (!TOOL_KEYS.includes(toolMatch[1] as ToolKey)) throw new Error("TOOL_NOT_FOUND");
-    if (toolMatch[2] && method === "POST") { send(response, 200, await thirdPartyTools.install(toolMatch[1] as ToolKey), requestId); return; }
-    if (!toolMatch[2] && method === "DELETE") { send(response, 200, await thirdPartyTools.remove(toolMatch[1] as ToolKey), requestId); return; }
+    if (toolMatch[2] === "/install" && method === "POST") { const installed = await thirdPartyTools.install(toolMatch[1] as ToolKey); const platform = await toolBridge.sync(actor, toolMatch[1] as ToolKey).catch(() => null); send(response, 200, { ...installed, platform }, requestId); return; }
+    if (toolMatch[2] === "/sync" && method === "POST") { send(response, 200, { platform: await toolBridge.sync(actor, toolMatch[1] as ToolKey) }, requestId); return; }
+    if (!toolMatch[2] && method === "DELETE") { await toolBridge.disconnect(actor, toolMatch[1] as ToolKey).catch(() => undefined); send(response, 200, await thirdPartyTools.remove(toolMatch[1] as ToolKey), requestId); return; }
   }
   if (path === "/api/v1/mcp/servers" && (method === "GET" || method === "POST")) {
     await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage");

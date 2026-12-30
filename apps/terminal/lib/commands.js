@@ -506,6 +506,7 @@ CHAT IN THE TERMINAL
   rawaq                    Interactive session with the free models, with file and command tools
                              --model M   --resume [id]   --no-tools
   rawaq -p "question"      Print one answer (read-only tools) and exit
+  rawaq tool login|sync opencode   Link your OpenCode account and list its models in RawaQ
   rawaq tool opencode|cline [task]   Run an installed tool (web console: Third-party platforms) on the free models through RawaQ; it asks before it writes or runs anything
 
 ACCOUNT

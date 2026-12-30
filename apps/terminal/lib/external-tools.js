@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { gatewayKey } from "./chat.js";
 import { CliError, dataDir } from "./core.js";
 import { T } from "./i18n.js";
+import * as remote from "./remote.js";
 
 const NAMES = { opencode: "OpenCode", cline: "Cline" };
 export const TOOL_KEYS = Object.keys(NAMES);
@@ -42,7 +43,34 @@ export function launchSpec(key, { base, key: apiKey }, prompt) {
     args: [...found.pre, ...common, "-P", "openai", "-m", "auto", "--auto-approve", "false", ...(prompt ? [prompt] : ["--tui"])], env: {} };
 }
 
+/** Lists the installed tool's models beside RawaQ's own. Works from the same sign-in this computer already has. */
+export async function syncTool(key) {
+  if (!(await remote.loadSession()) && !(await remote.localSignIn())) throw new CliError(T("Could not sign in on this computer. Open the web console once with 'rawaq open'."), 2);
+  return (await remote.sessionApi("POST", `/api/v1/tools/${key}/sync`, {})).platform;
+}
+
+/** rawaq tool login opencode: the tool's own sign-in (it opens the browser), then the account's models are listed in RawaQ. */
+async function loginTool(key) {
+  if (key !== "opencode") throw new CliError(T("Only OpenCode can be linked to an account this way."), 2);
+  const found = toolCommand(key);
+  if (!found) throw new CliError(T("{0} is not installed. Install it from the web console: Third-party platforms.").replace("{0}", NAMES[key]), 2);
+  const code = await new Promise((resolve) => {
+    const child = spawn(found.cmd, [...found.pre, "auth", "login"], { env: { ...process.env, OPENCODE_DISABLE_AUTOUPDATE: "1" }, stdio: "inherit", windowsHide: true, shell: process.platform === "win32" && found.cmd.endsWith(".cmd") });
+    child.on("error", () => resolve(1)); child.on("exit", (c) => resolve(c ?? 1));
+  });
+  if (code !== 0) return code;
+  const platform = await syncTool(key);
+  process.stdout.write(T("Models listed in RawaQ: {0} ({1} free, {2} paid). Open Models in the web console to turn them on.").replace("{0}", platform.models).replace("{1}", platform.free).replace("{2}", platform.paid) + "\n");
+  return 0;
+}
+
 export async function runTool(args = []) {
+  const sub = String(args[0] ?? "").toLowerCase();
+  if (sub === "login") { process.exitCode = await loginTool(String(args[1] ?? "opencode").toLowerCase()); return; }
+  if (sub === "sync") {
+    const platform = await syncTool(String(args[1] ?? "opencode").toLowerCase());
+    process.stdout.write(T("Models listed in RawaQ: {0} ({1} free, {2} paid). Open Models in the web console to turn them on.").replace("{0}", platform.models).replace("{1}", platform.free).replace("{2}", platform.paid) + "\n"); return;
+  }
   process.exitCode = await execTool(String(args[0] ?? "").toLowerCase(), args.slice(1).join(" ").trim());
 }
 

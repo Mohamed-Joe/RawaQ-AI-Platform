@@ -17,6 +17,14 @@ const root = () => resolve(process.env.RAWAQ_TOOLS_DIR ?? join(process.env.RAWAQ
 const dirOf = (key: ToolKey) => join(root(), key);
 let busy = false;
 
+/** How to start an installed tool: the program and any leading arguments (Cline runs through node). */
+export function toolCommand(key: ToolKey): { cmd: string; pre: string[] } | null {
+  const bin = join(dirOf(key), "node_modules", ".bin", process.platform === "win32" ? `${TOOLS[key].bin}.cmd` : TOOLS[key].bin);
+  if (existsSync(bin)) return { cmd: bin, pre: [] };
+  const direct = join(dirOf(key), "node_modules", TOOLS[key].pkg, "bin", TOOLS[key].bin);
+  return existsSync(direct) ? { cmd: process.execPath, pre: [direct] } : null;
+}
+
 async function version(key: ToolKey): Promise<string | null> {
   try { return JSON.parse(await readFile(join(dirOf(key), "node_modules", TOOLS[key].pkg, "package.json"), "utf8")).version ?? null; } catch { return null; }
 }

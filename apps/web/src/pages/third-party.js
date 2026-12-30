@@ -25,7 +25,7 @@ export async function render() {
   void renderInstallPanel(section);
 }
 
-const TOOL_ERRORS = { TOOL_INSTALL_FAILED: "The install did not finish. Check the internet connection and try again.", TOOL_INSTALL_TIMEOUT: "The install took too long and was stopped.", TOOL_BUSY: "Another install is running. Wait for it to finish." };
+const TOOL_ERRORS = { TOOL_INSTALL_FAILED: "The install did not finish. Check the internet connection and try again.", TOOL_INSTALL_TIMEOUT: "The install took too long and was stopped.", TOOL_BUSY: "Another install is running. Wait for it to finish.", TOOL_SYNC_FAILED: "The tool did not return its models. Try again." };
 const toolError = (e) => TOOL_ERRORS[String(e.message).toUpperCase().replace(/[^A-Z]+/g, "_").replace(/^_|_$/g, "")] || e.message;
 
 async function renderInstallPanel(section) {
@@ -36,13 +36,18 @@ async function renderInstallPanel(section) {
     let items;
     try { ({ items } = await apiRequest("/api/v1/tools")); } catch (error) { list.innerHTML = `<p class="error-state">${escapeHtml(error.status === 404 ? "Restart the platform to finish the update" : toolError(error))}</p>`; return; }
     list.innerHTML = items.map((x) => `<article class="pv-card" data-key="${escapeHtml(x.key)}"><header><div><strong>${escapeHtml(x.name)}</strong><small>${escapeHtml(x.package)} · ${escapeHtml(x.license)}</small></div></header>
-      <p>${x.installed ? `Installed, version ${escapeHtml(x.version)}.` : "Not installed."}</p>${x.command ? `<p><code class="mcp-target">${escapeHtml(x.command)}</code></p>` : ""}
-      <footer>${x.installed ? `<button class="text-button" data-remove type="button">Remove</button>` : `<button class="primary-button" data-install type="button">Install</button>`}</footer></article>`).join("");
+      <p>${x.installed ? `Installed, version ${escapeHtml(x.version)}.` : "Not installed."}</p>${x.command ? `<p><code class="mcp-target">${escapeHtml(x.command)}</code></p>` : ""}${x.platform ? `<p class="mcp-ok">Connected platform · ${x.platform.models} models (${x.platform.free} free, ${x.platform.paid} paid, ${x.platform.enabled} in use). See them on the Models page.</p>` : (x.installed && x.key === "opencode" ? `<p class="st-note">Not listed as a platform yet.</p>` : "")}
+      <footer>${x.installed ? `${x.key === "opencode" ? `<button class="text-button" data-sync type="button">Refresh models</button>` : ""}<button class="text-button" data-remove type="button">Remove</button>` : `<button class="primary-button" data-install type="button">Install</button>`}</footer></article>`).join("");
     list.querySelectorAll("[data-key]").forEach((card) => {
       const key = card.dataset.key;
       card.querySelector("[data-install]")?.addEventListener("click", async (event) => {
         const b = event.currentTarget; b.disabled = true; b.textContent = "Installing…";
         try { await apiRequest(`/api/v1/tools/${key}/install`, { method: "POST", body: {} }); showToast("Installed"); } catch (error) { showToast(toolError(error)); }
+        await draw();
+      });
+      card.querySelector("[data-sync]")?.addEventListener("click", async (event) => {
+        const b = event.currentTarget; b.disabled = true;
+        try { await apiRequest(`/api/v1/tools/${key}/sync`, { method: "POST", body: {} }); showToast("Models refreshed"); } catch (error) { showToast(toolError(error)); }
         await draw();
       });
       card.querySelector("[data-remove]")?.addEventListener("click", async () => {
