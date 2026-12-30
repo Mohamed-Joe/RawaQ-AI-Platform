@@ -1254,3 +1254,14 @@ html[data-theme=light] .logo-chip{background:#fff}
 .mdl-card .mdl-id{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-family:var(--mono,ui-monospace,Menlo,Consolas,monospace);font-size:11px}
 .content .mdl-provider+.mdl-provider,.content details.mdl-group+details.mdl-group{margin-top:14px}
 .mdl-maker{border-top:1px solid var(--line);margin-top:6px}
+
+/* Third-party tool cards, settings width, role picker */
+#tool-list,#tool-installed-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:16px;align-items:stretch}
+#tool-panel>.st-note,#tool-panel p{max-width:none}
+.content .mcp-target,.content .pv-card code{display:block;white-space:normal;overflow-wrap:anywhere;word-break:break-word;font-size:12px}
+.content .st-card{width:100%;max-width:none}
+.content .role-assignment{min-width:200px;min-height:96px;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--text);font-size:13px}
+.content .role-assignment option{padding:7px 10px;border-radius:6px;margin-bottom:2px}
+.content .role-assignment option:checked{background:color-mix(in srgb,var(--sky) 22%,transparent);color:var(--text)}
+.content .st-card{grid-column:1/-1;max-width:820px}
+.content .seg{gap:8px;padding:0;border:0;background:none}
