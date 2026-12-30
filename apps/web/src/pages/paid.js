@@ -5,7 +5,7 @@ export const PAID_PROVIDERS = [
   { key: "anthropic", kinds: "chat", name: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", logo: "anthropic.svg", url: "https://console.anthropic.com/settings/keys", note: "Claude models." },
   { key: "openai", kinds: "chat,image", name: "OpenAI (GPT and Codex)", baseUrl: "https://api.openai.com/v1", logo: "openai.svg", url: "https://platform.openai.com/api-keys", note: "GPT, Codex and image models." },
   { key: "google", kinds: "chat,image,video", name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", logo: "gemini-color.svg", url: "https://aistudio.google.com/apikey", note: "Gemini models." },
-  { key: "xai", kinds: "chat,image", name: "xAI (Grok)", baseUrl: "https://api.x.ai/v1", logo: "xai.svg", url: "https://console.x.ai/", note: "Grok chat and image models." },
+  { key: "xai", kinds: "chat,image", name: "xAI (Grok)", baseUrl: "https://api.grok.com/v1", logo: "xai.svg", url: "https://console.x.ai/", note: "Grok chat and image models." },
   { key: "mistral", kinds: "chat", name: "Mistral", baseUrl: "https://api.mistral.ai/v1", logo: "mistral-color.svg", url: "https://console.mistral.ai/api-keys", note: "Mistral and Codestral." },
   { key: "deepseek", kinds: "chat", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", logo: "deepseek-color.svg", url: "https://platform.deepseek.com/api_keys", note: "DeepSeek models." },
   { key: "together", kinds: "chat,image", name: "Together AI", baseUrl: "https://api.together.xyz/v1", logo: "together-color.svg", url: "https://api.together.ai/settings/api-keys", note: "Open models and image models." },
