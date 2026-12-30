@@ -2,14 +2,17 @@
 // so they use the free models through the platform with this computer's own key.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { gatewayKey } from "./chat.js";
 import { CliError, dataDir } from "./core.js";
 import { T } from "./i18n.js";
 
 const NAMES = { opencode: "OpenCode", cline: "Cline" };
 export const TOOL_KEYS = Object.keys(NAMES);
-const dirOf = (key) => join(dataDir(), "tools", key);
+// The web console installs into RAWAQ_TOOLS_DIR, or RAWAQ_HOME/tools, or ~/.rawaq/tools; the terminal's data folder can differ, so look in all of them.
+const roots = () => [process.env.RAWAQ_TOOLS_DIR && resolve(process.env.RAWAQ_TOOLS_DIR), join(dataDir(), "tools"), join(process.env.RAWAQ_HOME ?? join(homedir(), ".rawaq"), "tools")].filter(Boolean);
+const dirOf = (key) => join(roots().find((r) => existsSync(join(r, key, "node_modules"))) ?? roots()[0], key);
 
 export function toolCommand(key) {
   if (!NAMES[key]) return null;

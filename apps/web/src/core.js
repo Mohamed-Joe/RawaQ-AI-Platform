@@ -319,6 +319,7 @@ export async function apiRequest(path, options = {}) {
   try { response = await fetch(`${API_BASE}${path}`, { method, headers, credentials: "include", ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}) }); }
   catch { throw Object.assign(new Error("The platform is not reachable. Check that it is running."), { status: 0 }); }
   const body = await response.json().catch(() => ({}));
+  if (response.status === 403 && /csrf/i.test(String(body.message ?? body.error?.message ?? "")) && !options.csrfRetried && path !== "/api/v1/auth/csrf") { S.csrfToken = ""; return apiRequest(path, { ...options, csrfRetried: true }); }
   if (!response.ok) { const raw = body.message || body.error?.message || t("requestFailed");
     const text = /^[A-Z0-9_]+$/.test(raw) ? raw.charAt(0) + raw.slice(1).toLowerCase().replaceAll("_", " ") + "." : raw;
     const error = new Error(response.status === 429 ? "Too many requests. Wait a moment and try again." : text); error.status = response.status; throw error; }
