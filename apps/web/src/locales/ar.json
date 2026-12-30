@@ -917,5 +917,6 @@
 "Refresh models": "تحديث النماذج",
 "Not listed as a platform yet.": "لم تُدرج كمنصة بعد.",
 "The tool did not return its models. Try again.": "لم تُرجع الأداة قائمة نماذجها. حاول مرة أخرى.",
-"Connected platform · {0} models ({1} free, {2} paid, {3} in use). See them on the Models page.": "منصة متصلة · {0} نموذج ({1} مجاني، {2} مدفوع، {3} قيد الاستخدام). تجدها في صفحة النماذج."
+"Connected platform · {0} models ({1} free, {2} paid, {3} in use). See them on the Models page.": "منصة متصلة · {0} نموذج ({1} مجاني، {2} مدفوع، {3} قيد الاستخدام). تجدها في صفحة النماذج.",
+"Speech and voice generation.": "توليد الكلام والأصوات."
 }

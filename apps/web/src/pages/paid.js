@@ -27,6 +27,8 @@ const MEDIA_ONLY = [
   ["luma", "Luma AI", "video,image,3d", "luma-color.svg", "https://lumalabs.ai/api", "Dream Machine video and images."],
   ["runway", "Runway", "video,edit", "runway.svg", "https://dev.runwayml.com/", "Video generation and editing."],
   ["pika", "Pika", "video", "pika.svg", "https://pika.art/", "Video generation."],
+  ["leonardo", "Leonardo.Ai", "image,video,edit", "leonardo.png", "https://leonardo.ai/", "Image and video generation."],
+  ["elevenlabs", "ElevenLabs", "audio", "elevenlabs.svg", "https://elevenlabs.io/", "Speech and voice generation."],
   ["kling", "Kling AI", "video,image", "kling-color.svg", "https://klingai.com/", "Video generation."],
   ["hailuo", "Hailuo (MiniMax)", "video,image", "hailuo-color.svg", "https://www.minimax.io/", "Video generation."],
   ["vidu", "Vidu", "video", "vidu-color.svg", "https://www.vidu.com/", "Video generation."],
@@ -49,7 +51,7 @@ const MEDIA_ONLY = [
   ["meshy", "Meshy", "3d", "meshy-color.svg", "https://www.meshy.ai/", "Text and image to 3D."],
   ["tripo", "Tripo", "3d", "tripo-color.svg", "https://www.tripo3d.ai/", "Text and image to 3D."],
 ].map(([key, name, kinds, logo, url, note]) => ({ key, name, kinds, logo, url, note, linkOnly: true }));
-const KINDS = [["all", "All"], ["chat", "Chat"], ["image", "Image"], ["video", "Video"], ["edit", "Editing and montage"], ["3d", "3D"]];
+const KINDS = [["all", "All"], ["chat", "Chat"], ["image", "Image"], ["video", "Video"], ["edit", "Editing and montage"], ["3d", "3D"], ["audio", "Audio"]];
 const ALL_PAID = () => [...PAID_PROVIDERS, ...MEDIA_ONLY];
 
 const paidKey = (key) => `${key}-paid`;

@@ -3,3 +3,5 @@ https://github.com/lobehub/lobe-icons). The package licence covers the files as 
 and logo remains a trademark of its respective owner. They are shown only to identify services the
 platform can connect to. No affiliation, partnership or endorsement is implied.
 The Cloudinary and Freepik logos come from the npm package simple-icons (CC0 1.0). Same trademark note applies.
+
+leonardo.png: the Leonardo.Ai app icon, cropped from a screenshot supplied by the project owner; a trademark of its owner, shown only to identify the service.

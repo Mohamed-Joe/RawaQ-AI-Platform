@@ -7,9 +7,9 @@ export const FREE_ONGOING = [
   "Vaaya", "Inpherio", "NLP Cloud", "IBM watsonx.ai", "SenseNova", "SEA-LION API", "OpenTyphoon", "iFlytek Spark", "TensorNet", "FLOPMesh",
   "Gonka Broker", "CheapLLM", "Plugsky", "Poixe AI", "SuperToken", "Kado", "LLM.kiwi", "Agnes AI", "Inferbase", "Zro (MoonMath)", "AxForge",
   "Mixlayer", "MegaNova AI", "SimpleLLM", "LLMTR", "dl.new", "Token Harbor", "Kiosapi", "AIHubMix", "Inola", "Gitee AI / Moark",
-  "AMD Radeon Cloud (Token Factory)",
+  "AMD Radeon Cloud (Token Factory)", "NVIDIA NIM",
 ];
-export const FREE_TRIAL = ["Cohere", "Cerebras", "Anthropic", "Deepgram", "AssemblyAI", "Voyage AI", "Jina AI", "Modal", "Replicate", "fal.ai"];
+export const FREE_TRIAL = ["Together AI", "Fireworks AI", "Hugging Face", "Cohere", "Cerebras", "Anthropic", "Deepgram", "AssemblyAI", "Voyage AI", "Jina AI", "Modal", "Replicate", "fal.ai"];
 
 const ALIASES = { googleaistudiogeminiapi: ["googleaistudio", "geminiapi", "googleai"], groqcloud: ["groq"], zaiglm: ["zai", "zai"], moarkgiteeai: ["moark", "giteeai"], giteeaimoark: ["moark", "giteeai"], siliconflowchina: ["siliconflow"], vercelaigateway: ["vercel"], kiloaigateway: ["kilo"], mistralai: ["mistral"], sambanovacloud: ["sambanova"], amdradeoncloudtokenfactory: ["amd"], ovhcloudaiendpoints: ["ovhcloud"], zromoonmath: ["zro"], llmkiwi: ["llmkiwi"], nousportal: ["nous"] };
 const norm = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -85,6 +85,10 @@ export const SITES = {
  "Inola": "https://inola.ai/",
  "Gitee AI / Moark": "https://gitee.com/",
  "AMD Radeon Cloud (Token Factory)": "https://www.amd.com/",
+ "NVIDIA NIM": "https://build.nvidia.com/",
+ "Together AI": "https://www.together.ai/",
+ "Fireworks AI": "https://fireworks.ai/",
+ "Hugging Face": "https://huggingface.co/",
  "Cohere": "https://cohere.com/",
  "Cerebras": "https://www.cerebras.ai/",
  "Anthropic": "https://www.anthropic.com/",
