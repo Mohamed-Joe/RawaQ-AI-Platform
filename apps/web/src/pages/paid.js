@@ -37,6 +37,8 @@ const MEDIA_ONLY = [
   ["wavespeed", "WaveSpeedAI", "image,video,edit", "wavespeed.svg", "https://wavespeed.ai/", "Fast image and video model hosting."],
   ["novita", "Novita AI", "image,video,3d", "novita-color.svg", "https://novita.ai/", "Image, video and model hosting."],
   ["cloudinary", "Cloudinary", "edit,image,video", "cloudinary.svg", "https://cloudinary.com/", "Media editing and transformation."],
+  ["midjourney", "Midjourney", "image", "midjourney.svg", "https://www.midjourney.com/", "Image generation. Link only: no public API key flow here yet."],
+  ["topaz", "Topaz Labs", "edit,image,video", "topazlabs.svg", "https://www.topazlabs.com/", "Image and video upscaling and enhancement."],
   ["meshy", "Meshy", "3d", "meshy-color.svg", "https://www.meshy.ai/", "Text and image to 3D."],
   ["tripo", "Tripo", "3d", "tripo-color.svg", "https://www.tripo3d.ai/", "Text and image to 3D."],
 ].map(([key, name, kinds, logo, url, note]) => ({ key, name, kinds, logo, url, note, linkOnly: true }));
