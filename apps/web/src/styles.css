@@ -1239,3 +1239,18 @@ html[data-theme=light] .content :is(.pv-card,.pj-card,.uc,.rc,.wfc,.ig-card,.mdl
 @media(hover:none){.content :is(.pv-card,.pj-card,.uc,.rc,.wfc,.ig-card,.mdl-card):hover{box-shadow:none}}
 @media(prefers-reduced-motion:reduce){.content *{transition:none!important}}
 :root:root:root:root:root:root .pj-card footer :is(button,a){font-size:13px}
+
+/* Logos in both themes: single-colour dark marks are inverted on the dark theme; tiles use a neutral surface */
+.logo-chip{background:color-mix(in srgb,var(--text) 6%,var(--panel))}
+html:not([data-theme=light]) .logo-chip.lg-dark img{filter:invert(1) brightness(1.1)}
+html[data-theme=light] .logo-chip{background:#fff}
+
+/* Model cards: clear gaps between cards and dividers inside each card */
+.content .mdl-grid-in{gap:18px}
+.mdl-card{gap:0!important}
+.mdl-card header{padding-bottom:12px}
+.mdl-card .mdl-tags{padding:12px 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px}
+.mdl-card>small{padding-top:8px}
+.mdl-card .mdl-id{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-family:var(--mono,ui-monospace,Menlo,Consolas,monospace);font-size:11px}
+.content .mdl-provider+.mdl-provider,.content details.mdl-group+details.mdl-group{margin-top:14px}
+.mdl-maker{border-top:1px solid var(--line);margin-top:6px}
