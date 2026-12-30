@@ -8,6 +8,7 @@ import { chmod, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { join, dirname, resolve, sep } from "node:path";
+import { execTool, toolName } from "./external-tools.js";
 import { CliError, VERSION, apiUrl, ensureDirs, paths, requireConfig } from "./core.js";
 import * as remote from "./remote.js";
 import * as commands from "./commands.js";
@@ -83,12 +84,14 @@ async function credentials() {
 }
 
 // Used by the desktop chat: the same local sign-in, project and key as the terminal, with no prompts. Prints one JSON line.
-export async function chatKey(args = []) {
+export async function chatKey(args = []) { process.stdout.write(JSON.stringify(await gatewayKey(args)) + "\n"); }
+
+export async function gatewayKey(args = []) {
   const client = args[0] === "desktop" ? "desktop" : "terminal";
   const file = client === "desktop" ? join(paths().root, "chat-desktop.json") : stateFile();
   const base = apiUrl(await requireConfig());
   const saved = await readJson(file);
-  if (saved?.key && saved.base === base) { process.stdout.write(JSON.stringify({ base, key: saved.key, project: saved.projectName }) + "\n"); return; }
+  if (saved?.key && saved.base === base) return { base, key: saved.key, project: saved.projectName };
   let project;
   try { if (!(await remote.loadSession())) throw new CliError("no session", 2); project = await clientWorkspace(); } catch (error) {
     if (!(error instanceof CliError) || error.exitCode !== 2) throw error;
@@ -98,7 +101,7 @@ export async function chatKey(args = []) {
   const created = await remote.sessionApi("POST", `/api/v1/projects/${project.id}/api-keys`, { name: `${client}-${hostname()}`.slice(0, 80) });
   const state = { base, projectId: project.id, projectName: project.name ?? project.id, key: created.key, model: "auto" };
   await writePrivate(file, JSON.stringify(state));
-  process.stdout.write(JSON.stringify({ base, key: state.key, project: state.projectName }) + "\n");
+  return { base, key: state.key, project: state.projectName };
 }
 
 // A connection test is only trusted for 5 minutes by the gateway, so providers that are
@@ -332,7 +335,7 @@ export async function chat(args) {
     ["/mode", T("Speed or quality: /mode auto, fast or quality")], ["/agent", T("Choose the agent for this folder")], ["/retry", T("Send your last message again")], ["/project", T("What this project is made of and needs")], ["/image", T("Make an image (paid)")], ["/video", T("Make a video (paid)")], ["/new", T("Start a new conversation")], ["/console", T("Open the web console")], ["/settings", T("Open the settings in the web console")],
     ["/tools", T("Turn file and command tools on or off")], ["/clear", T("Start a new conversation")], ["/sessions", T("Saved conversations")],
     ["/resume", T("Continue a saved conversation")], ["/archive", T("Archive conversations")], ["/delete", T("Delete a saved conversation")], ["/attach", T("Add a file, picture or video")], ["/web", T("Read a web page: /web <address>")], ["/update", T("Check for a new version")], ["/history", T("Read the whole conversation")], ["/folders", T("Your RawaQ folder")], ["/skill", T("Use a skill from your folder")], ["/save", T("Save the last answer to downloads")], ["/rename", T("Rename this conversation")], ["/hide", T("Hide a conversation")], ["/restore", T("Bring back a hidden or archived one")], ["/memory", T("What RawaQ AI remembers")], ["/status", T("Platform and service status")], ["/start", T("Start the platform")], ["/stop", T("Stop the platform")],
-    ["/skills", T("Skills")], ["/roles", T("Roles")], ["/plugins", T("Plugins")], ["/agents", T("Agents")], ["/approvals", T("Actions waiting for approval")],
+    ["/skills", T("Skills")], ["/roles", T("Roles")], ["/plugins", T("Plugins")], ["/agents", T("Agents")], ["/opencode", T("Run OpenCode on a task (installed from the web console)")], ["/cline", T("Run Cline on a task (installed from the web console)")], ["/approvals", T("Actions waiting for approval")],
     ["/login", T("Sign in again")], ["/key", T("Create a new key for this terminal")], ["/exit", T("Leave")]
   ];
   const slash = COMMANDS.map(([n]) => n);
@@ -535,6 +538,16 @@ export async function chat(args) {
         if (name === "exit" || name === "quit") break;
         else if (name === "help") out(helpText());
         else if (name === "lang" || name === "language") await commands.lang(rest, { chat: true });
+        else if ((name === "opencode" || name === "cline") && toolName(name)) {
+          const task = rest.join(" ").trim();
+          if (!task) { out(c.dim(T("Usage: /{0} <task>. It runs in this folder and asks before it writes or runs anything.", name))); continue; }
+          const ok = await choose(T("Run {0} on this task in {1}?", toolName(name), cwd), [[T("Yes, run it"), "y"], [T("No"), "n"]]);
+          if (ok !== "y") continue;
+          rl.pause();
+          const code = await execTool(name, task).catch((error) => { out(notice(error.message, "bad")); return 1; });
+          rl.resume();
+          out(c.dim(code === 0 ? T("{0} finished.", toolName(name)) : T("{0} stopped with an error.", toolName(name))));
+        }
         else if (name === "agent") {
           const { agents, offline } = await library();
           if (rest[0] === "new") {

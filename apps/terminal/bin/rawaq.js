@@ -2,6 +2,7 @@
 import * as commands from "../lib/commands.js";
 import * as remote from "../lib/remote.js";
 import { chat, chatKey, providersCheck } from "../lib/chat.js";
+import { runTool } from "../lib/external-tools.js";
 import { banner, steps } from "../lib/ui.js";
 import { CliError, VERSION } from "../lib/core.js";
 import { T } from "../lib/i18n.js";
@@ -50,6 +51,7 @@ const table = {
   plan: () => remote.plan(args),
   chat: () => chat(args),
   "chat-key": () => chatKey(args),
+  tool: () => runTool(args),
   "providers-check": () => providersCheck(),
   "catalog-json": () => remote.catalogJson(),
   about: () => process.stdout.write(banner({ version: VERSION }) + steps("Get started", [["rawaq install", T("set up this computer")], ["rawaq start", T("open the web console")], ["rawaq", T("chat in the terminal")], ["rawaq help", T("all commands")]])),

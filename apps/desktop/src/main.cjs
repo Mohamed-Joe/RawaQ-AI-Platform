@@ -46,14 +46,15 @@ function validateInstallOptions(options) {
   return { databaseUrl, admin: options.admin === true };
 }
 
-function runCli(args, timeout = 15 * 60 * 1000, extraEnv = {}) {
+function runCli(args, timeout = 15 * 60 * 1000, extraEnv = {}, cwd = undefined) {
   return new Promise((resolve, reject) => {
     const isScript = /\.c?js$/.test(cliCommand);
     const child = spawn(isScript ? process.execPath : commandFor(cliCommand), isScript ? [cliCommand, ...args] : args, {
       shell: process.platform === "win32" && !isScript,
       windowsHide: true,
       env: { ...process.env, ...extraEnv, CI: "1", ...(isScript ? { ELECTRON_RUN_AS_NODE: "1" } : {}) },
-      stdio: ["ignore", "pipe", "pipe"]
+      stdio: ["ignore", "pipe", "pipe"],
+      ...(cwd ? { cwd } : {})
     });
     let stdout = "";
     let stderr = "";
@@ -395,6 +396,20 @@ ipcMain.handle("chat:cli", async (event, args) => {
   return String(out.stdout ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim().slice(0, 8000) || "Nothing to show.";
 });
 
+
+// Runs an installed open-source tool (OpenCode, Cline) on a task, inside a folder the user already trusts. Asks every time.
+ipcMain.handle("tool:run", async (event, key, task, folder) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
+  if (!["opencode", "cline"].includes(key)) throw new Error(tr("Unknown tool. Choose opencode or cline."));
+  const text = String(task ?? "").trim().slice(0, 4000);
+  if (!text) throw new Error(tr("Write the task after the command."));
+  if (!folder || !(await trustedFolders()).includes(folder)) throw new Error(tr("Choose and trust a project folder first."));
+  const decision = await dialog.showMessageBox(mainWindow, { type: "question", buttons: [tr("Run"), tr("Cancel")], defaultId: 1, cancelId: 1, noLink: true,
+    title: tr("Run a tool"), message: `${key === "cline" ? "Cline" : "OpenCode"}\n${folder}`, detail: text.slice(0, 600) });
+  if (decision.response !== 0) return { ok: false, text: tr("Cancelled.") };
+  const out = await runCli(["tool", key, text], 10 * 60 * 1000, key === "cline" ? { CLINE_TRUST_WORKSPACE: "1" } : {}, folder).catch((error) => ({ stdout: "", stderr: String(error?.message ?? error) }));
+  return { ok: true, text: String(`${out.stdout ?? ""}${out.stderr ? "\n" + out.stderr : ""}`).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim().slice(0, 8000) || tr("Nothing to show.") };
+});
 ipcMain.handle("chat:stop", async () => { chatAbort?.abort(); return { ok: true }; });
 
 // ---- Local chat history: one JSON file in the app's own data folder, restored on every start ----

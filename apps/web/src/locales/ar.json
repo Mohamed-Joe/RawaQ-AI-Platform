@@ -911,5 +911,6 @@
 "The limit of 30 servers is reached.": "تم الوصول إلى حد 30 خادمًا.",
 "Installed, version {0}.": "مثبّتة، الإصدار {0}.",
 "Connected in {0} ms · {1}": "تم الاتصال خلال {0} مللي ثانية · {1}",
-"Connected in {0} ms": "تم الاتصال خلال {0} مللي ثانية"
+"Connected in {0} ms": "تم الاتصال خلال {0} مللي ثانية",
+"Open-source tools that RawaQ can install inside its own data folder. Nothing is installed system-wide. After installing, run it from the terminal with: rawaq tool opencode or rawaq tool cline. In the terminal chat and the desktop chat, type /opencode or /cline followed by a task. It uses the free models through RawaQ and asks before it writes or runs anything.": "أدوات مفتوحة المصدر يستطيع RawaQ تثبيتها داخل مجلد بياناته. لا يُثبَّت شيء على مستوى النظام. بعد التثبيت شغّلها من الطرفية بالأمر: rawaq tool opencode أو rawaq tool cline. وفي شات الطرفية وشات سطح المكتب اكتب /opencode أو /cline متبوعًا بالمهمة. تستخدم النماذج المجانية عبر RawaQ وتسأل قبل أن تكتب أو تشغّل أي شيء."
 }

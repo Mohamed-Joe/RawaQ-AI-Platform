@@ -30,7 +30,7 @@ const toolError = (e) => TOOL_ERRORS[String(e.message).toUpperCase().replace(/[^
 
 async function renderInstallPanel(section) {
   if (!S.authState) return;
-  section.insertAdjacentHTML("afterbegin", `<section class="panel" id="tool-panel"><h2>Install next to RawaQ</h2><p class="st-note">Open-source tools that RawaQ can install inside its own data folder. Nothing is installed system-wide. After installing, point the tool at the address below with a key from a project.</p><p class="st-note">Address: <code>${escapeHtml((API_BASE === "" ? location.origin : API_BASE).replace(/\/+$/, ""))}/v1</code></p><div class="pv-grid" id="tool-list"><p class="st-note">Loading…</p></div></section>`);
+  section.insertAdjacentHTML("afterbegin", `<section class="panel" id="tool-panel"><h2>Install next to RawaQ</h2><p class="st-note">Open-source tools that RawaQ can install inside its own data folder. Nothing is installed system-wide. After installing, run it from the terminal with: rawaq tool opencode or rawaq tool cline. In the terminal chat and the desktop chat, type /opencode or /cline followed by a task. It uses the free models through RawaQ and asks before it writes or runs anything.</p><p class="st-note">Address: <code>${escapeHtml((API_BASE === "" ? location.origin : API_BASE).replace(/\/+$/, ""))}/v1</code></p><div class="pv-grid" id="tool-list"><p class="st-note">Loading…</p></div></section>`);
   const list = section.querySelector("#tool-list");
   const draw = async () => {
     let items;
