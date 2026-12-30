@@ -202,6 +202,20 @@ ipcMain.handle("platform:status", async () => {
   };
 });
 
+// ---- Interface language. The window and this process read the same JSON files in src/locales, so dialogs drawn here match.
+const UI_LANGS = ["en", "zh", "hi", "es", "fr", "ar", "bn", "pt", "ru", "ur", "de", "ja"];
+let uiDict = {};
+async function loadLanguage(code) {
+  code = UI_LANGS.includes(code) ? code : "en";
+  uiDict = {};
+  if (code !== "en") { try { uiDict = JSON.parse(await readFile(path.join(__dirname, "locales", `${code}.json`), "utf8")); } catch { uiDict = {}; } }
+  return uiDict;
+}
+// Text with {0}, {1} for values; a text with no translation stays in English.
+const tr = (text, ...values) => (uiDict[String(text).replace(/\s+/g, " ").trim()] ?? text).replace(/\{(\d+)\}/g, (_, n) => String(values[Number(n)] ?? ""));
+const trustMessage = (folder) => tr("Do you trust this folder?\n{0}", folder).replace(` ${folder}`, `\n${folder}`);
+ipcMain.handle("i18n:use", async (event, code) => { fromWindow(event); return loadLanguage(String(code)); });
+
 ipcMain.handle("platform:install-and-start", async (event, options) => {
   if (operation) throw new Error("Another platform operation is already running.");
   if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
@@ -209,14 +223,14 @@ ipcMain.handle("platform:install-and-start", async (event, options) => {
   const hasCli = Boolean(await findCli().catch(() => null));
   // The approval dialog is drawn by the main process; page scripts cannot click it.
   const decision = await dialog.showMessageBox(mainWindow, {
-    type: "question", buttons: ["Cancel", "Approve and install"], defaultId: 0, cancelId: 0, noLink: true,
-    title: "Approve installation",
-    message: "Install and start the local platform?",
+    type: "question", buttons: [tr("Cancel"), tr("Approve and install")], defaultId: 0, cancelId: 0, noLink: true,
+    title: tr("Approve installation"),
+    message: tr("Install and start the local platform?"),
     detail: [
-      hasCli ? "The rawaq command is already installed." : "Runs: npm install --global rawaq-ai (into this app's own folder, not system-wide).",
-      input.databaseUrl ? (input.admin ? "Uses the admin database URL once to create a restricted application role. The URL is not stored." : "Uses the restricted application database URL you entered.") : "Uses the existing installation settings.",
-      "Applies database migrations and starts local services on 127.0.0.1 only.",
-      "No AI models are downloaded and no provider is activated."
+      hasCli ? tr("The rawaq command is already installed.") : tr("Runs: npm install --global rawaq-ai (into this app's own folder, not system-wide)."),
+      input.databaseUrl ? (input.admin ? tr("Uses the admin database URL once to create a restricted application role. The URL is not stored.") : tr("Uses the restricted application database URL you entered.")) : tr("Uses the existing installation settings."),
+      tr("Applies database migrations and starts local services on 127.0.0.1 only."),
+      tr("No AI models are downloaded and no provider is activated.")
     ].join("\n")
   });
   if (decision.response !== 1) throw new Error("Installation cancelled. Nothing was changed.");
@@ -452,13 +466,13 @@ async function readFolder(root) {
 
 ipcMain.handle("files:folder", async (event) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
-  const picked = await dialog.showOpenDialog(mainWindow, { title: "Add a folder", properties: ["openDirectory"] });
+  const picked = await dialog.showOpenDialog(mainWindow, { title: tr("Add a folder"), properties: ["openDirectory"] });
   if (picked.canceled || !picked.filePaths[0]) return null;
   const folder = picked.filePaths[0];
   const decision = await dialog.showMessageBox(mainWindow, {
-    type: "question", buttons: ["Cancel", "Trust and add"], defaultId: 0, cancelId: 0, noLink: true,
-    title: "Trust this folder?", message: `Do you trust this folder?\n${folder}`,
-    detail: "The text of its files is added to your message and sent to the model provider that answers it. Hidden files, keys and files that look private are skipped."
+    type: "question", buttons: [tr("Cancel"), tr("Trust and add")], defaultId: 0, cancelId: 0, noLink: true,
+    title: tr("Trust this folder?"), message: trustMessage(folder),
+    detail: tr("The text of its files is added to your message and sent to the model provider that answers it. Hidden files, keys and files that look private are skipped.")
   });
   return decision.response === 1 ? readFolder(folder) : null;
 });
@@ -497,7 +511,7 @@ ipcMain.handle("chat:media", async (event, kind, prompt) => {
 ipcMain.handle("chat:save-file", async (event, title, text) => {
   fromWindow(event);
   const name = String(title).replace(/[^\p{L}\p{N} ._-]+/gu, " ").trim().slice(0, 60) || "chat";
-  const target = await dialog.showSaveDialog(mainWindow, { title: "Save the chat", defaultPath: `${name}.md`, filters: [{ name: "Markdown", extensions: ["md"] }] });
+  const target = await dialog.showSaveDialog(mainWindow, { title: tr("Save the chat"), defaultPath: `${name}.md`, filters: [{ name: "Markdown", extensions: ["md"] }] });
   if (target.canceled || !target.filePath) return false;
   await writeFile(target.filePath, String(text).slice(0, 5 * 1024 * 1024), { mode: 0o600 });
   return true;
@@ -568,13 +582,13 @@ const trustFile = () => path.join(app.getPath("userData"), "trusted-folders.json
 const trustedFolders = async () => { try { return JSON.parse(await readFile(trustFile(), "utf8")); } catch { return []; } };
 ipcMain.handle("files:project-folder", async (event) => {
   fromWindow(event);
-  const picked = await dialog.showOpenDialog(mainWindow, { title: "Choose the project folder", properties: ["openDirectory"] });
+  const picked = await dialog.showOpenDialog(mainWindow, { title: tr("Choose the project folder"), properties: ["openDirectory"] });
   if (picked.canceled || !picked.filePaths[0]) return null;
   const folder = picked.filePaths[0];
   const decision = await dialog.showMessageBox(mainWindow, {
-    type: "question", buttons: ["Cancel", "Trust this folder"], defaultId: 0, cancelId: 0, noLink: true,
-    title: "Trust this folder?", message: `Do you trust this folder?\n${folder}`,
-    detail: "In chats of this project, the text of its files is sent to the model provider that answers. Hidden files, keys and files that look private are skipped."
+    type: "question", buttons: [tr("Cancel"), tr("Trust this folder")], defaultId: 0, cancelId: 0, noLink: true,
+    title: tr("Trust this folder?"), message: trustMessage(folder),
+    detail: tr("In chats of this project, the text of its files is sent to the model provider that answers. Hidden files, keys and files that look private are skipped.")
   });
   if (decision.response !== 1) return null;
   await mkdir(app.getPath("userData"), { recursive: true });
@@ -584,7 +598,7 @@ ipcMain.handle("files:project-folder", async (event) => {
 
 ipcMain.handle("store:export", async (event) => {
   fromWindow(event);
-  const target = await dialog.showSaveDialog(mainWindow, { title: "Export chats and memory", defaultPath: "rawaq-export.json", filters: [{ name: "JSON", extensions: ["json"] }] });
+  const target = await dialog.showSaveDialog(mainWindow, { title: tr("Export chats and memory"), defaultPath: "rawaq-export.json", filters: [{ name: "JSON", extensions: ["json"] }] });
   if (target.canceled || !target.filePath) return false;
   let store = DEFAULT_STORE;
   try { store = JSON.parse(await readFile(storeFile(), "utf8")); } catch { /* nothing saved yet */ }

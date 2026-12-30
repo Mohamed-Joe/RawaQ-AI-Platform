@@ -8,6 +8,7 @@ if (process.isMainFrame && location.protocol === "file:") contextBridge.exposeIn
   stop: () => ipcRenderer.invoke("chat:stop"),
   load: () => ipcRenderer.invoke("store:load"),
   save: (data) => ipcRenderer.invoke("store:save", data),
+  useLanguage: (code) => ipcRenderer.invoke("i18n:use", code),
   cli: (args) => ipcRenderer.invoke("chat:cli", args),
   pickFolder: () => ipcRenderer.invoke("files:folder"),
   documentText: (name, data) => ipcRenderer.invoke("files:document", name, data),
