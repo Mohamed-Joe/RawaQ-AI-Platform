@@ -121,12 +121,10 @@ Providers are third-party services. You create an account and a key with them; t
 
 **Your own apps and editors.** The local API speaks OpenAI and Anthropic shapes, with a RawaQ project key sent as `x-api-key` or `Authorization: Bearer`:
 
-| Endpoint | Shape |
-|---|---|
-| `GET http://127.0.0.1:3000/v1/models` | model list |
-| `POST /v1/chat/completions` | OpenAI chat |
-| `POST /v1/responses` | OpenAI responses |
-| `POST /v1/messages` | Anthropic messages |
+- `GET http://127.0.0.1:3000/v1/models`<br>model list
+- `POST /v1/chat/completions`<br>OpenAI chat
+- `POST /v1/responses`<br>OpenAI responses
+- `POST /v1/messages`<br>Anthropic messages
 
 Messages may carry up to 4 inline pictures (PNG, JPEG, WebP, GIF); a model with vision must be enabled. Videos are sent as still frames.
 
@@ -177,10 +175,14 @@ Installers are unsigned. The app needs the `rawaq` command already installed.
 
 ## <img src="docs/icons/database.svg" width="24" alt=""> Data
 
-| What | Linux | macOS | Windows |
-|---|---|---|---|
-| Settings and keys (`config.env`), skills, plugins, extensions, downloads | `~/.config/rawaq` | `~/Library/Application Support/RawaQ` | `%LOCALAPPDATA%\RawaQ` |
-| State, logs, backups | `~/.local/share/rawaq` | `~/Library/Application Support/RawaQ` | `%LOCALAPPDATA%\RawaQ` |
+- **Settings and keys (`config.env`), skills, plugins, extensions, downloads**
+  - Linux: `~/.config/rawaq`
+  - macOS: `~/Library/Application Support/RawaQ`
+  - Windows: `%LOCALAPPDATA%\RawaQ`
+- **State, logs, backups**
+  - Linux: `~/.local/share/rawaq`
+  - macOS: `~/Library/Application Support/RawaQ`
+  - Windows: `%LOCALAPPDATA%\RawaQ`
 
 `RAWAQ_HOME` moves everything to one folder.
 
@@ -231,12 +233,21 @@ The three applications share no code with each other. All of them talk to the sa
 
 ## <img src="docs/icons/boxes.svg" width="24" alt=""> The three applications
 
-| | Web admin | Terminal | Desktop |
-|---|---|---|---|
-| Folder | `apps/web` | `apps/terminal` | `apps/desktop` |
-| For | Providers, keys, models, projects, agents, approvals, settings | Install and run the platform, chat, scripts | Chat |
-| Start | `rawaq open` | `rawaq` | `npm start` in `apps/desktop` |
-| Address | `http://127.0.0.1:4173` | none | native window |
+- **Web admin**
+  - Folder: `apps/web`
+  - For: Providers, keys, models, projects, agents, approvals, settings
+  - Start: `rawaq open`
+  - Address: `http://127.0.0.1:4173`
+- **Terminal**
+  - Folder: `apps/terminal`
+  - For: Install and run the platform, chat, scripts
+  - Start: `rawaq`
+  - Address: none
+- **Desktop**
+  - Folder: `apps/desktop`
+  - For: Chat
+  - Start: `npm start` in `apps/desktop`
+  - Address: native window
 
 The API listens on `http://127.0.0.1:3000`. Details: [web](apps/web/README.md), [terminal](apps/terminal/README.md), [desktop](apps/desktop/README.md).
 
