@@ -10,6 +10,7 @@
     "start": "node dist/apps/api/src/main.js"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@rawaq/contracts": "workspace:*",
     "@rawaq/shared": "workspace:*"
   }

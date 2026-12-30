@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { ProviderConnectService } from "./modules/providers/provider-connect.service";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z, ZodError } from "zod";
+import { McpService } from "./modules/integrations/mcp.service";
 import { OAuthLinkService, SERVICE_KEYS, type ServiceKey } from "./modules/integrations/oauth-link.service";
 import { Prisma } from "@prisma/client";
 import { prisma, disconnectDatabase } from "./infrastructure/database/prisma";
@@ -44,6 +45,7 @@ const tasks = new TasksService();
 const providerRuntime = createProviderRuntime();
 const providers = providerRuntime.management;
 const accountLinks = new OAuthLinkService();
+const mcpServers = new McpService();
 const providerConnect = new ProviderConnectService(providers);
 const modelRepository = new PrismaModelRepository();
 const modelSelection = providerRuntime.modelSelection;
@@ -243,7 +245,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
     PROVIDER_DESTINATION_NOT_ALLOWED: 400, PROVIDER_HEADERS_INVALID: 400, PROVIDER_KEY_INVALID: 400,
     PROVIDER_MESSAGES_REQUIRED: 400, PROVIDER_INPUT_REQUIRED: 400,
     PROVIDER_CREDENTIAL_MISSING: 409, PROVIDER_MODEL_DISCOVERY_UNSUPPORTED: 409,
-    GITHUB_TOKEN_INVALID: 400, GITHUB_NOT_CONNECTED: 409, GITHUB_REQUEST_FAILED: 502, INTEGRATION_TOKEN_INVALID: 400, INTEGRATION_UNREACHABLE: 502,
+    GITHUB_TOKEN_INVALID: 400, GITHUB_NOT_CONNECTED: 409, GITHUB_REQUEST_FAILED: 502, MCP_NOT_FOUND: 404, MCP_LIMIT_REACHED: 409, MCP_CONNECTION_FAILED: 424, MCP_STDIO_REFUSED_AS_ROOT: 403, INTEGRATION_TOKEN_INVALID: 400, INTEGRATION_UNREACHABLE: 502,
     PROVIDER_USAGE_UNSUPPORTED: 409, PROVIDER_USAGE_RESPONSE_INVALID: 502,
     PROJECT_PROVIDER_PERMISSION_DENIED: 403, PROVIDER_QUOTA_EXCEEDED: 429,
     // Upstream provider faults are gateway errors, not internal errors.
@@ -861,6 +863,17 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     return;
   }
   if (path === "/api/v1/integrations" && method === "GET") { await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage"); send(response, 200, await accountLinks.list(actor), requestId); return; }
+  if (path === "/api/v1/mcp/servers" && (method === "GET" || method === "POST")) {
+    await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage");
+    if (method === "GET") { send(response, 200, await mcpServers.list(actor), requestId); return; }
+    send(response, 201, await mcpServers.add(actor, await readJson(request)), requestId); return;
+  }
+  const mcpMatch = path.match(/^\/api\/v1\/mcp\/servers\/([a-zA-Z0-9-]+)(\/test)?$/);
+  if (mcpMatch) {
+    await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage");
+    if (mcpMatch[2] && method === "POST") { send(response, 200, await mcpServers.test(actor, mcpMatch[1]!), requestId); return; }
+    if (!mcpMatch[2] && method === "DELETE") { send(response, 200, await mcpServers.remove(actor, mcpMatch[1]!), requestId); return; }
+  }
   const linkMatch = path.match(/^\/api\/v1\/integrations\/([a-z]+)(\/app|\/start|\/resources)?$/);
   if (linkMatch && SERVICE_KEYS.includes(linkMatch[1] as ServiceKey)) {
     const key = linkMatch[1] as ServiceKey;

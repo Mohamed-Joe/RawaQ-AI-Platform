@@ -1092,3 +1092,9 @@ html:root .sidebar>.nav{-webkit-mask-image:linear-gradient(#000 calc(100% - 22px
 .panel .task-actions,.panel .row-actions,.panel .button-row{display:flex;flex-wrap:wrap;gap:10px}
 .quota-item.note{border-inline-start:3px solid var(--accent)}
 .quota-item.note span{font-size:12px;color:var(--muted)}
+.mcp-list{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
+.mcp-server small{color:var(--muted)}
+.mcp-target code{overflow-wrap:anywhere}
+.mcp-result ul{margin:8px 0 0;padding-inline-start:18px;display:grid;gap:6px;font-size:13px;max-height:220px;overflow:auto}
+.mcp-ok{color:var(--ok,#4ade80);margin:0}
+.mcp-server footer{gap:12px}
