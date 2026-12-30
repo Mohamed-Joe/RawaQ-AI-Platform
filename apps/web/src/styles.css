@@ -1026,3 +1026,13 @@ html:root[dir=rtl] select:not([multiple]){background-position:left 14px center,l
 .paid-chip[aria-pressed=true]{border-color:var(--accent);color:var(--text);background:rgba(156,132,255,.16)}
 .pv-card[hidden]{display:none}
 .paid-initial{display:inline-grid;place-items:center;width:28px;height:28px;color:#1b2030;font-weight:700}
+
+/* Sidebar layout: logo on top, menu in the middle that scrolls on its own, settings and profile pinned at the bottom */
+html:root .sidebar{display:flex;flex-direction:column;overflow:hidden!important}
+html:root .sidebar>*{flex-shrink:0}
+html:root .sidebar>.nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-inline:2px}
+html:root .sidebar>.sidebar-bottom{flex:0 0 auto;margin-top:0;padding:10px 2px 6px;background:var(--side)}
+html:root .nav-label{margin-top:4px}
+html:root .nav-label-spaced{margin-top:18px}
+html:root .sidebar .nav a{min-height:38px;padding:8px 12px}
+@media(max-height:640px){html:root .sidebar .nav a{min-height:32px;padding:5px 10px}html:root .nav-label-spaced{margin-top:10px}}
