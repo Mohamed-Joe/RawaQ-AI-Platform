@@ -50,11 +50,13 @@ function card(e, byKey) {
   const connected = isConnected(free) || Boolean(paid);
   // One button per card: the provider's own page has the key form, the models and the plan.
   const target = e.freeKey ? `/providers/${escapeHtml(e.freeKey)}` : e.paid ? (e.paid.linkOnly ? `/providers/paid-${escapeHtml(e.paid.key)}` : `/providers/${escapeHtml(paidKey(e.paid.key))}`) : "";
-  const action = `<a class="primary-button" href="${target}">${e.paid?.linkOnly && !e.freeKey ? "Details" : connected ? "Manage" : "Connect"}</a>`;
-  return `<article class="pv-card pvc" data-name="${escapeHtml(e.name.toLowerCase())}" data-tier="${e.tier}" data-kinds="${e.kinds.join(" ")}" data-where="${e.where}">
-    <header>${providerLogo(e.name, 36)}<div><strong>${escapeHtml(e.name)}</strong><span class="pv-status ${connected ? "ok" : "off"}"><i></i>${connected ? "Connected" : target ? "Not connected" : "Not routed yet"}</span></div></header>
+  const label = e.paid?.linkOnly && !e.freeKey ? "Details" : connected ? "Manage" : "Connect";
+  const action = `<a class="pvc-go" href="${target}" aria-label="${label} ${escapeHtml(e.name)}">${label}${icon("chevron-right", 16)}</a>`;
+  const state = connected ? "Connected" : target ? "Not connected" : "Not routed yet";
+  return `<article class="pv-card pvc${connected ? " is-on" : ""}" data-name="${escapeHtml(e.name.toLowerCase())}" data-tier="${e.tier}" data-kinds="${e.kinds.join(" ")}" data-where="${e.where}">
+    <header><span class="pvc-logo">${providerLogo(e.name, 40)}<i class="pvc-dot ${connected ? "ok" : "off"}" title="${state}"></i></span><div><strong>${escapeHtml(e.name)}</strong><span class="pvc-state ${connected ? "ok" : ""}">${state}</span></div></header>
     <p>${escapeHtml(e.note)}</p>
-    <footer><span class="pv-tier ${e.tier}">${TIER_TEXT[e.tier]}</span>${action}</footer></article>`;
+    <footer><span class="pv-tier ${e.tier}"><i></i>${TIER_TEXT[e.tier]}</span>${action}</footer></article>`;
 }
 
 const select = (id, label, options, ic) => `<label class="pvf"><span>${icon(ic, 16)}${escapeHtml(label)}</span><select id="pvf-${id}">${options.map(([v, l]) => `<option value="${v}">${escapeHtml(l)}</option>`).join("")}</select></label>`;
