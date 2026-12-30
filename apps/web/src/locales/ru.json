@@ -677,7 +677,7 @@
 "{0} · read {1} · write {2} · delete {3} · execute {4} · {5}": "{0} · чтение {1} · запись {2} · удаление {3} · выполнение {4} · {5}",
 "{0} · {1} models · {2} free verified · {3} paid verified · {4} unavailable · success {5} · last test {6}": "{0} · моделей: {1} · бесплатных проверено: {2} · платных проверено: {3} · недоступно: {4} · успех {5} · последний тест {6}",
 "{0} · {1} models, {2} free{3}": "{0} · моделей: {1}, бесплатных: {2}{3}",
-"© 2027 RawaQ AI Platform. All rights reserved.": "© 2027 RawaQ AI Platform. Все права защищены.",
+"© 2026 RawaQ AI Platform. All rights reserved.": "© 2026 RawaQ AI Platform. Все права защищены.",
 "← All projects": "← Все проекты",
 "＋ Create": "＋ Создать",
 "＋ Create key": "＋ Создать ключ",

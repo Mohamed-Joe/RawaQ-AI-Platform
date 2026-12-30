@@ -31,7 +31,7 @@ The administrator account is created for you on the first `rawaq start`; there i
 - The Linux execution Runtime (`services/ai-runtime`) is not managed by this CLI.
 - Status: pre-release. Verified on Linux only; not yet verified on clean Windows/macOS machines.
 
-License: Apache-2.0. © 2027 RawaQ AI Platform. All rights reserved.
+License: Apache-2.0. © 2026 RawaQ AI Platform. All rights reserved.
 
 ## Interactive session
 

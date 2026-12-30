@@ -200,5 +200,5 @@ export function steps(title, rows) {
   const body = rows.map(([cmd, text]) => [`${cmd.padEnd(wide)}   ${text}`, `${c.accent(cmd.padEnd(wide))}   ${c.dim(text)}`]);
   const width = Math.max(title.length, ...body.map(([plain]) => plain.length)) + 4;
   const row = (plain, shown) => `  │  ${shown}${" ".repeat(width - plain.length - 2)}│`;
-  return [`  ╭${"─".repeat(width)}╮`, row(title, c.bold(title)), row("", ""), ...body.map(([p, s]) => row(p, s)), `  ╰${"─".repeat(width)}╯`, `  ${gradient(T("© 2027 RawaQ AI Platform by Mr. Joe"))}`, ""].join("\n") + "\n";
+  return [`  ╭${"─".repeat(width)}╮`, row(title, c.bold(title)), row("", ""), ...body.map(([p, s]) => row(p, s)), `  ╰${"─".repeat(width)}╯`, `  ${gradient(T("© 2026 RawaQ AI Platform by Mr. Joe"))}`, ""].join("\n") + "\n";
 }
