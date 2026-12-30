@@ -15,20 +15,24 @@ export function isPaidModel(model: { billingMode?: string | undefined; freeTierS
 }
 
 /**
- * Reads the price list a provider publishes with its model list. Only OpenRouter's documented
- * `pricing` object is trusted: every price zero means free, any price above zero means paid.
- * Anything else (other providers, variable prices such as -1) stays UNKNOWN and is not used.
+ * Reads the price list a provider publishes with its model list. Only the formats that the provider documents are trusted:
+ *  - OpenRouter: a `pricing` object with `prompt` and `completion`.
+ *  - Vercel AI Gateway: a `pricing` object with `input` and `output` (dollars per token).
+ * Every price zero means free, any price above zero means paid. Anything else (other providers, missing or
+ * variable prices such as -1) stays UNKNOWN and is not used.
  */
 export function classifyListedPricing(baseUrl: string, pricing: unknown): "FREE" | "PAID" | "UNKNOWN" {
   let host: string;
   try { host = new URL(baseUrl).hostname; } catch { return "UNKNOWN"; }
-  if (host !== "openrouter.ai") return "UNKNOWN";
+  const required = host === "openrouter.ai" ? ["prompt", "completion"] : host === "ai-gateway.vercel.sh" ? ["input", "output"] : null;
+  if (!required) return "UNKNOWN";
   if (typeof pricing !== "object" || pricing === null || Array.isArray(pricing)) return "UNKNOWN";
   const record = pricing as Record<string, unknown>;
-  if (record.prompt === undefined || record.completion === undefined) return "UNKNOWN";
+  if (required.some((key) => record[key] === undefined)) return "UNKNOWN";
   const prices = Object.values(record)
     .filter((value) => typeof value === "string" || typeof value === "number")
     .map(Number);
+  if (prices.some((price) => !Number.isFinite(price))) return "UNKNOWN";
   if (prices.some((price) => price > 0)) return "PAID";
   return prices.every((price) => price === 0) ? "FREE" : "UNKNOWN";
 }
