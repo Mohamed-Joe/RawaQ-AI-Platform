@@ -377,7 +377,7 @@ const basePresets = Object.freeze([
     key: "kilo",
     name: "Kilo Gateway",
     providerType: "OPENAI_COMPATIBLE",
-    baseUrl: "https://api.kilo.ai/api/gateway",
+    baseUrl: "https://ai-gateway.kilo.ai/api/v1",
     documentationUrl: "https://kilo.ai/",
     requiresApiKey: true,
     pricingMode: "UNKNOWN",
