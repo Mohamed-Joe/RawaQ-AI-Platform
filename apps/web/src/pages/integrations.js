@@ -21,6 +21,7 @@ export function render() {
     showToast(result.has("linked") ? "Connected" : "Sign-in did not finish. Try again.");
     history.replaceState(history.state, "", location.pathname);
   }
+  content.insertAdjacentHTML("beforeend", `<section class="panel" id="ig-automation"><h2>Automation</h2><p class="st-note">Workflow tools that can call RawaQ. RawaQ does not run or bill them.</p><div class="pv-grid"><article class="pv-card"><header><img class="paid-logo" src="/assets/providers/n8n-color.svg" alt="" width="28" height="28"/><div><strong>n8n</strong></div></header><p>Workflow automation with AI steps. Point its AI nodes at RawaQ's address with an API key from a project.</p><footer><a class="pv-docs" href="https://n8n.io/" target="_blank" rel="noopener noreferrer">Open the official site</a></footer></article></div></section>`);
   void refresh();
 }
 export { render as renderIntegrations };

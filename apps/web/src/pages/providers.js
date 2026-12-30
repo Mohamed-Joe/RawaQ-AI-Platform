@@ -5,14 +5,14 @@ import { freeTier } from "../approved-free-list.js";
 import { providerPresets } from "../provider-presets.js";
 import { isConnected } from "../provider-connect-flow.js";
 import { providerLogo } from "../logo-chip.js";
-import { ALL_PAID, PAID_PROVIDERS, connectPaidProvider, paidKey, renderMedia } from "./paid.js";
+import { icon } from "../icons.js";
+import { ALL_PAID, paidKey } from "./paid.js";
 import { renderLocal } from "./local-models.js";
-import { renderPaidPanel } from "../paid-panel.js";
 import { S, apiRequest, content, escapeHtml, navigate, openAuth, renderSection, showToast, t } from "../core.js";
 
 // A paid key and a free key of the same company are one provider with both ways of paying.
 const SAME = { google: "google-ai-studio", xai: "xai-grok", mistral: "mistral", deepseek: "deepseek", together: "together", openrouter: "openrouter" };
-const TIERS = [["all", "All"], ["free", "Free"], ["paid", "Paid"], ["both", "Free, then paid"]];
+const TIERS = [["all", "All providers"], ["free", "Free"], ["paid", "Paid"], ["both", "Free, then paid"]];
 const KINDS = [["all", "All types"], ["chat", "Chat and text"], ["code", "Coding"], ["docs", "Reports and files"], ["image", "Images"], ["video", "Video"], ["audio", "Audio"], ["edit", "Editing"], ["3d", "3D"]];
 const PLACES = [["all", "Everywhere"], ["cloud", "Cloud"], ["local", "On this computer"], ["tool", "Installed tools"]];
 const TIER_TEXT = { free: "Free", paid: "Paid", both: "Free, then paid" };
@@ -48,23 +48,16 @@ function entries(saved) {
 function card(e, byKey) {
   const free = e.freeKey ? byKey.get(e.freeKey) : null, paid = e.paid && !e.paid.linkOnly ? byKey.get(paidKey(e.paid.key)) : null;
   const connected = isConnected(free) || Boolean(paid);
-  const actions = [];
-  if (e.freeKey) actions.push(`<a class="primary-button pv-open" href="/providers/${escapeHtml(e.freeKey)}">${isConnected(free) ? "Manage" : e.tier === "free" ? "Connect" : "Connect free key"}</a>`);
-  const paidForm = e.paid ? (e.paid.linkOnly
-    ? `<a class="pv-docs" href="${escapeHtml(e.paid.url)}" target="_blank" rel="noopener noreferrer">Register or get an API key</a>`
-    : `<details class="pv-paid"><summary>${paid ? "Replace the paid key" : "Add a paid key"}</summary><form data-key="${escapeHtml(e.paid.key)}">
-        <input type="password" name="apiKey" autocomplete="off" placeholder="API key" aria-label="Paid API key for ${escapeHtml(e.name)}" required/>
-        <button class="primary-button" type="submit">${paid ? "Replace key" : "Connect"}</button><p class="pd-msg" role="status"></p></form>
-        <a class="pv-docs" href="${escapeHtml(e.paid.url)}" target="_blank" rel="noopener noreferrer">Get an API key</a>${paid ? `<a class="text-button" href="/providers/${escapeHtml(paidKey(e.paid.key))}">Plan and usage</a>` : ""}</details>`) : "";
-  const docs = e.docs && !e.paid?.linkOnly && !paidForm.includes(e.docs) ? `<a class="pv-docs" href="${escapeHtml(e.docs)}" target="_blank" rel="noopener noreferrer">Documentation</a>` : "";
-  return `<article class="pv-card" data-name="${escapeHtml(e.name.toLowerCase())}" data-tier="${e.tier}" data-kinds="${e.kinds.join(" ")}" data-where="${e.where}">
-    <header>${providerLogo(e.name, 28)}<div><strong>${escapeHtml(e.name)}</strong>
-    <span class="pv-badges"><span class="pv-tier ${e.tier}">${TIER_TEXT[e.tier]}</span>${e.where !== "cloud" ? `<span class="pv-tier where">${e.where === "tool" ? "Installed tool" : "On this computer"}</span>` : ""}
-    <span class="pv-status ${connected ? "ok" : "off"}"><i></i>${e.paid?.linkOnly && !e.freeKey ? "Not routed yet" : connected ? "Connected" : "Not connected"}</span></span></div></header>
-    <p>${escapeHtml(e.note)}</p>${paidForm}<footer>${docs}${actions.join("")}</footer></article>`;
+  // One button per card: the provider's own page has the key form, the models and the plan.
+  const target = e.freeKey ? `/providers/${escapeHtml(e.freeKey)}` : e.paid ? (e.paid.linkOnly ? `/providers/paid-${escapeHtml(e.paid.key)}` : `/providers/${escapeHtml(paidKey(e.paid.key))}`) : "";
+  const action = `<a class="primary-button" href="${target}">${e.paid?.linkOnly && !e.freeKey ? "Details" : connected ? "Manage" : "Connect"}</a>`;
+  return `<article class="pv-card pvc" data-name="${escapeHtml(e.name.toLowerCase())}" data-tier="${e.tier}" data-kinds="${e.kinds.join(" ")}" data-where="${e.where}">
+    <header>${providerLogo(e.name, 36)}<div><strong>${escapeHtml(e.name)}</strong><span class="pv-status ${connected ? "ok" : "off"}"><i></i>${connected ? "Connected" : target ? "Not connected" : "Not routed yet"}</span></div></header>
+    <p>${escapeHtml(e.note)}</p>
+    <footer><span class="pv-tier ${e.tier}">${TIER_TEXT[e.tier]}</span>${action}</footer></article>`;
 }
 
-const bar = (id, label, options) => `<div class="paid-filter" role="group" aria-label="${escapeHtml(label)}" data-bar="${id}">${options.map(([v, l], i) => `<button type="button" data-v="${v}" aria-pressed="${i === 0}">${escapeHtml(l)}</button>`).join("")}</div>`;
+const select = (id, label, options, ic) => `<label class="pvf"><span>${icon(ic, 16)}${escapeHtml(label)}</span><select id="pvf-${id}">${options.map(([v, l]) => `<option value="${v}">${escapeHtml(l)}</option>`).join("")}</select></label>`;
 
 export async function renderProviders() {
   renderSection("providers", t("providerTitle"), "⌘");
@@ -76,17 +69,14 @@ export async function renderProviders() {
   if (!section.isConnected) return;
   const { items, byKey } = entries(saved);
   const ordered = [...items].sort((a, b) => Number(Boolean(b.freeKey && isConnected(byKey.get(b.freeKey))) || Boolean(b.paid && byKey.has(paidKey(b.paid.key)))) - Number(Boolean(a.freeKey && isConnected(byKey.get(a.freeKey))) || Boolean(a.paid && byKey.has(paidKey(a.paid.key)))));
-  section.innerHTML = `<div class="pv-head"><h2 id="pv-count"></h2><input class="pv-search" type="search" placeholder="Search providers" aria-label="Search providers"/></div>
-    <div class="pv-filters">${bar("tier", "Free or paid", TIERS)}${bar("kind", "What it creates", KINDS)}${bar("where", "Where it runs", PLACES)}</div>
-    <div class="pv-grid" id="pv-grid">${ordered.map((e) => card(e, byKey)).join("")}</div><p class="pd-empty hidden" id="pv-none">No provider matches these filters.</p>
-    <section class="panel hidden" id="pv-local"></section>
-    <section class="panel"><h2>Paid models: spending and prices</h2><p class="st-note">Paid keys stay off until you allow spending, set a monthly limit and enter the price of each model. Free requests never use them.</p><div id="paid-settings"></div></section>
-    <section class="panel"><h2>Image and video models</h2><p class="st-note">Enter the price of one run from the provider's pricing page. Every run is counted against the monthly limit.</p><div id="paid-media"></div></section>`;
+  section.innerHTML = `<form class="pv-filterbar" id="pv-filter">${select("tier", "Free or paid", TIERS, "layers")}${select("kind", "What it creates", KINDS, "sparkles")}${select("where", "Where it runs", PLACES, "cloud")}
+      <label class="pvf pvf-search"><span>${icon("search", 16)}Search</span><input class="pv-search" type="search" placeholder="Provider name" aria-label="Search providers"/></label>
+      <div class="pvf-actions"><button type="submit" class="ico-btn" title="Apply filter" aria-label="Apply filter">${icon("check", 22)}</button><button type="button" class="ico-btn" id="pvf-reset" title="Reset filter" aria-label="Reset filter">${icon("rotate-ccw", 20)}</button></div></form>
+    <div class="pv-grid" id="pv-grid">${ordered.map((e) => card(e, byKey)).join("")}</div><p class="pd-empty hidden" id="pv-none">No provider matches this filter.</p>
+    <section class="panel hidden" id="pv-local"></section>`;
   const state = { tier: "all", kind: "all", where: "all", q: "" };
   const local = section.querySelector("#pv-local");
-  void renderLocal(local).then(() => apply());
-  void renderPaidPanel(section.querySelector("#paid-settings"));
-  void renderMedia(section.querySelector("#paid-media"));
+  void renderLocal(local);
   const apply = () => {
     let shown = 0;
     section.querySelectorAll(".pv-card").forEach((c) => {
@@ -94,31 +84,17 @@ export async function renderProviders() {
         && (state.where === "all" || c.dataset.where === state.where) && (!state.q || c.dataset.name.includes(state.q));
       c.hidden = !ok; if (ok) shown += 1;
     });
-    const localOn = state.where === "all" || state.where === "local";
-    local.classList.toggle("hidden", !localOn || state.tier === "paid" || !["all", "chat", "code"].includes(state.kind));
-    let localShown = 0;
-    if (!local.classList.contains("hidden")) local.querySelectorAll(".ig-card").forEach((c) => { const ok = !state.q || c.textContent.toLowerCase().includes(state.q); c.hidden = !ok; if (ok) localShown += 1; });
-    shown += localShown;
-    section.querySelector("#pv-count").textContent = `${shown} providers`;
-    section.querySelector("#pv-none").classList.toggle("hidden", shown > 0 || !local.classList.contains("hidden"));
+    const localOn = state.where === "local" && state.tier !== "paid";
+    local.classList.toggle("hidden", !localOn);
+    section.querySelector("#pv-none").classList.toggle("hidden", shown > 0 || localOn);
   };
-  section.querySelectorAll("[data-bar]").forEach((barEl) => barEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
-    state[barEl.dataset.bar] = b.dataset.v; barEl.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); apply();
-  })));
-  section.querySelector(".pv-search").addEventListener("input", (e) => { state.q = e.target.value.trim().toLowerCase(); apply(); });
-  apply();
-  section.querySelectorAll("form[data-key]").forEach((form) => form.addEventListener("submit", async (event) => {
+  section.querySelector("#pv-filter").addEventListener("submit", (event) => {
     event.preventDefault();
-    const preset = PAID_PROVIDERS.find((p) => p.key === form.dataset.key), button = form.querySelector("button"), msg = form.querySelector(".pd-msg");
-    button.disabled = true; msg.className = "pd-msg warn";
-    try {
-      const result = await connectPaidProvider(preset, form.apiKey.value, (step) => { msg.textContent = step; });
-      form.reset();
-      if (result.ok) { showToast(`${preset.name}: key saved`); await renderProviders(); return; }
-      msg.className = "pd-msg bad"; msg.textContent = `The check failed: ${result.error}.`;
-    } catch (error) { msg.className = "pd-msg bad"; msg.textContent = error.message; }
-    button.disabled = false;
-  }));
+    state.tier = section.querySelector("#pvf-tier").value; state.kind = section.querySelector("#pvf-kind").value; state.where = section.querySelector("#pvf-where").value;
+    state.q = section.querySelector(".pv-search").value.trim().toLowerCase(); apply();
+  });
+  section.querySelector("#pvf-reset").addEventListener("click", () => { section.querySelector("#pv-filter").reset(); Object.assign(state, { tier: "all", kind: "all", where: "all", q: "" }); apply(); });
+  apply();
 }
 
 export async function finishProviderConnect() { /* account sign-in connections were removed; keys only */ }

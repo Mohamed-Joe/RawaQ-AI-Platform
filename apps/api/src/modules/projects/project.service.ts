@@ -144,6 +144,23 @@ export class ProjectService {
     return updated;
   }
 
+  async remove(actor: ProjectActor, projectId: string) {
+    const membership = await this.getMembership(actor, projectId);
+    assertProjectPermission(membership.role, "project.delete");
+    try {
+      await withProjectTransaction(actor, projectId, async (tx) => {
+        const existing = await tx.projectWorkspace.findFirst({ where: { id: projectId, tenantId: actor.tenantId }, select: { id: true } });
+        if (!existing) throw new Error("PROJECT_NOT_FOUND");
+        await tx.projectWorkspace.delete({ where: { id: projectId } });
+      });
+    } catch (error) {
+      if (/foreign key constraint|P2003/i.test(`${(error as { code?: string }).code} ${(error as Error).message}`)) throw new Error("PROJECT_DELETE_BLOCKED");
+      throw error;
+    }
+    await this.audit.record({ tenantId: actor.tenantId, actorUserId: actor.userId, action: "PROJECT_DELETED", resourceType: "ProjectWorkspace", resourceId: projectId, metadata: {} });
+    return { removed: true };
+  }
+
   async changeStatus(
     actor: ProjectActor,
     projectId: string,

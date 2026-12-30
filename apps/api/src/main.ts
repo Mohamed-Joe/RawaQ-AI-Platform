@@ -170,7 +170,7 @@ function errorResponse(error: unknown, requestId: string): { status: number; bod
   const code = message.split(":", 1)[0] || "INTERNAL_ERROR";
   const known: Record<string, number> = {
     UNAUTHENTICATED: 401, FORBIDDEN: 403, PROJECT_ACCESS_DENIED: 403,
-    PROJECT_NOT_FOUND: 404, API_KEY_NOT_FOUND: 404, API_KEY_LIMIT_REACHED: 409, API_KEY_NAME_INVALID: 400, API_KEY_EXPIRY_INVALID: 400, TASK_NOT_FOUND: 404, PROVIDER_NOT_FOUND: 404,
+    PROJECT_NOT_FOUND: 404, PROJECT_DELETE_BLOCKED: 409, API_KEY_NOT_FOUND: 404, API_KEY_LIMIT_REACHED: 409, API_KEY_NAME_INVALID: 400, API_KEY_EXPIRY_INVALID: 400, TASK_NOT_FOUND: 404, PROVIDER_NOT_FOUND: 404,
     PROVIDER_CONNECT_UNAVAILABLE: 404, PROVIDER_CONNECT_STATE_INVALID: 400, PROVIDER_CONNECT_BUSY: 429, PROVIDER_CONNECT_REJECTED: 502,
     AGENT_NOT_FOUND: 404, AGENT_VERSION_NOT_FOUND: 404, AGENT_NOT_AVAILABLE: 404,
     PROJECT_KEY_ALREADY_EXISTS: 409, AGENT_KEY_ALREADY_EXISTS: 409,
@@ -825,6 +825,10 @@ async function route(request: IncomingMessage, response: ServerResponse, request
     const project = await projects.get(actor, projectMatch[1]!);
     if (!project) throw new Error("PROJECT_NOT_FOUND");
     send(response, 200, project, requestId);
+    return;
+  }
+  if (projectMatch && method === "DELETE") {
+    send(response, 200, await projects.remove(actor, projectMatch[1]!), requestId);
     return;
   }
   if (projectMatch && method === "PATCH") {

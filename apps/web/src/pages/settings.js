@@ -13,14 +13,20 @@ export async function renderSettings() {
   const grid = content.querySelector("#st-grid");
   const card = (id, iconName, title, body) => `<section class="panel st-card" id="${id}"><h2><span class="st-ic">${icon(iconName, 18)}</span>${escapeHtml(title)}</h2>${body}</section>`;
   const theme = S.theme;
+  const group = (t2) => `<h2 class="st-group">${escapeHtml(t2)}</h2>`;
   grid.innerHTML = [
+    group("Account"),
     card("st-profile", "users", "Profile", `<form id="st-name-form" class="st-form"><label class="af-field"><span>Your name</span><input name="name" maxlength="40" value="${escapeHtml(displayName())}" placeholder="One name, for example Mohamed" autocomplete="off"/><small>Shown in the sidebar and the header. Stored on this computer only.</small></label><button class="primary-button" type="submit">Save name</button></form>
       <div class="st-row"><span>Appearance</span><div class="seg"><button type="button" data-theme-choice="dark" class="${theme === "dark" ? "on" : ""}">Dark</button><button type="button" data-theme-choice="light" class="${theme === "light" ? "on" : ""}">Light</button></div></div>`),
+    group("Platform"),
     card("st-platform", "network", "Platform and connection", `<div id="st-platform-body"><p class="pd-empty">Checking…</p></div><button class="primary-button" id="st-refresh" type="button">${icon("refresh-cw", 16)} Refresh</button>`),
+    group("Providers and models"),
     card("st-providers", "plug-zap", "Providers", `<div id="st-provider-body"><p class="pd-empty">Loading…</p></div><a class="primary-button" href="/providers">Open providers</a>`),
+    group("Extensions"),
     card("st-ext", "blocks", "Add skills and plugins", `<p class="st-note">Add a skill from a SKILL.md file, or a plugin from its JSON manifest. Plugins install turned off until you enable them.</p>
       <label class="st-file">Skill file (.md)<input type="file" id="st-skill-file" accept=".md,text/markdown,text/plain"/></label>
       <label class="st-file">Plugin manifest (.json)<input type="file" id="st-plugin-file" accept=".json,application/json"/></label>`),
+    group("Usage and spending"),
     card("st-usage", "shield-check", "Usage rules", `<div id="st-usage-body"><p class="pd-empty">Loading…</p></div>`),
     card("st-paid", "shield-check", "Paid models", `<div id="st-paid-body"><p class="pd-empty">Loading…</p></div>`),
   ].join("");

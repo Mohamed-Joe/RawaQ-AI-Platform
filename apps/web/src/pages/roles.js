@@ -22,7 +22,7 @@ export async function renderRoles() {
   const refresh = async () => {
     const result = await apiRequest("/api/v1/admin/roles");
     result.items.forEach((r) => r.permissionKeys.forEach((k) => known.add(k.key))); drawPerms();
-    if (list.isConnected) list.innerHTML = result.items.length ? result.items.map((role) => `<article class="provider-card"><strong>${escapeHtml(role.name)}</strong><small>${escapeHtml(role.description || "")}</small><ul class="perm-summary">${role.permissionKeys.length ? role.permissionKeys.map((item) => `<li class="${item.effect === "DENY" ? "deny" : ""}">${item.effect === "DENY" ? "Cannot: " : ""}${escapeHtml(describe(item.key))}</li>`).join("") : "<li>No permissions</li>"}</ul></article>`).join("") : `<p>${escapeHtml(t("noRoles"))}</p>`;
+    if (list.isConnected) list.innerHTML = result.items.length ? `<div class="rc-grid">${result.items.map((role) => `<article class="provider-card rc"><header><strong>${escapeHtml(role.name)}</strong><span class="pv-tier both">${role.permissionKeys.length} permissions</span></header><small>${escapeHtml(role.description || "")}</small><ul class="perm-summary">${role.permissionKeys.length ? role.permissionKeys.map((item) => `<li class="${item.effect === "DENY" ? "deny" : ""}">${item.effect === "DENY" ? "Cannot: " : ""}${escapeHtml(describe(item.key))}</li>`).join("") : "<li>No permissions</li>"}</ul></article>`).join("")}</div>` : `<p>${escapeHtml(t("noRoles"))}</p>`;
   };
   content.querySelector("#role-create-toggle").addEventListener("click", () => form.classList.toggle("hidden"));
   form.addEventListener("submit", async (event) => {

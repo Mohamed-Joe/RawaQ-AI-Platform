@@ -2,7 +2,9 @@
 import { findInCatalog } from "../provider-catalog.js";
 import { connectProvider, customPreset, ensureConnectionsAllowed, isConnected } from "../provider-connect-flow.js";
 import { generatedMark } from "../provider-identity.js";
-import { PAID_PROVIDERS, connectPaidProvider } from "./paid.js";
+import { MEDIA_ONLY, PAID_PROVIDERS, connectPaidProvider } from "./paid.js";
+import { aboutHtml, providerInfo } from "../provider-info.js";
+import { providerLogo } from "../logo-chip.js";
 import { S, apiRequest, content, escapeHtml, openAuth, renderSection, showToast } from "../core.js";
 
 export async function renderProviderDetail(key) {
@@ -10,6 +12,14 @@ export async function renderProviderDetail(key) {
   if (!preset && S.authState) {
     const own = (await apiRequest("/api/v1/providers").catch(() => ({ items: [] }))).items.find((p) => p.key === key);
     if (own) preset = customPreset({ key, name: own.displayName || own.name || key, baseUrl: own.baseUrl });
+  }
+  if (!preset && key.endsWith("-paid")) { const pp = PAID_PROVIDERS.find((x) => `${x.key}-paid` === key && !x.linkOnly); if (pp) preset = { ...customPreset({ key, name: pp.name, baseUrl: pp.baseUrl }), description: pp.note, documentationUrl: pp.url, custom: false }; }
+  const linkOnly = key.startsWith("paid-") ? MEDIA_ONLY.find((x) => `paid-${x.key}` === key) : null;
+  if (linkOnly) {
+    renderSection("providers", linkOnly.name, "⌘"); content.querySelector(".info-panel")?.remove();
+    const info = providerInfo(key), box = content.querySelector(".section-status");
+    box.innerHTML = `<div class="pd-top"><img class="paid-logo" src="/assets/providers/${escapeHtml(linkOnly.logo)}" alt="" width="40" height="40"/><div><h2>${escapeHtml(linkOnly.name)}</h2><span class="pv-status off"><i></i><b>Not routed yet</b></span></div><a class="primary-button" href="${escapeHtml(linkOnly.url)}" target="_blank" rel="noopener noreferrer">Open the official site</a></div>${aboutHtml(info, escapeHtml)}`;
+    return;
   }
   renderSection("providers", preset ? preset.name : "Provider", "⌘");
   content.querySelector(".info-panel")?.remove();
@@ -22,10 +32,11 @@ export async function renderProviderDetail(key) {
   try { saved = (await apiRequest("/api/v1/providers")).items.find((p) => p.key === key) ?? null; } catch { /* page still usable */ }
   if (!section.isConnected) return;
   const ok = isConnected(saved);
-  section.innerHTML = `<div class="pd-top">${generatedMark(preset.name, "cloud")}<div><h2>${escapeHtml(preset.name)}</h2>
+  section.innerHTML = `<div class="pd-top">${providerLogo(preset.name, 40)}<div><h2>${escapeHtml(preset.name)}</h2>
       <span class="pv-status ${ok ? "ok" : "off"}" id="pd-status"><i></i><b>${ok ? "Connected" : "Not connected"}</b></span></div>
       ${preset.documentationUrl ? `<a class="pv-docs" href="${escapeHtml(preset.documentationUrl)}" target="_blank" rel="noopener noreferrer">Documentation</a>` : ""}</div>
     <p class="pd-lead">${escapeHtml(preset.description)}</p>
+    ${(() => { const info = providerInfo(key); return info ? aboutHtml(info, escapeHtml) : ""; })()}
     <div class="pd-grid"><div class="pd-col">
       <section class="panel pd-how"><h3>How connecting works</h3><ol>
         <li>Create an API key in your ${escapeHtml(preset.name)} account (see the documentation).</li>

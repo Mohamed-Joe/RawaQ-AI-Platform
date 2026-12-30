@@ -5,7 +5,7 @@ export async function renderWorkflows() {
   content.querySelector(".info-panel")?.remove();
   const section = content.querySelector(".section-status");
   if (!S.authState) { section.innerHTML = `<h2>${"Sign in to manage workflows"}</h2><button class="primary-button" id="workflow-sign-in">${escapeHtml(t("signIn"))}</button>`; section.querySelector("#workflow-sign-in").addEventListener("click", () => openAuth("login")); return; }
-  section.innerHTML = `<label>${"Project"}<select id="workflow-project"><option value="">${escapeHtml(t("loading"))}</option></select></label><div id="workflow-content"></div>`;
+  section.innerHTML = `<div class="wf-bar"><label class="pvf"><span>Project</span><select id="workflow-project"><option value="">${escapeHtml(t("loading"))}</option></select></label><div id="workflow-actions"></div></div><div id="workflow-content"></div>`;
   const select = section.querySelector("#workflow-project"); const body = section.querySelector("#workflow-content");
   try {
     const projectsResult = await apiRequest("/api/v1/projects");
@@ -15,8 +15,9 @@ export async function renderWorkflows() {
     const load = async () => {
       const result = await apiRequest(`/api/v1/projects/${encodeURIComponent(select.value)}/workflows`);
       if (!section.isConnected) return;
-      body.innerHTML = `<button class="primary-button" id="workflow-create">＋ ${"Create approval workflow"}</button>${result.items.length ? `<div class="provider-list">${result.items.map((workflow) => `<article class="provider-card"><strong>${escapeHtml(workflow.definition.name)}</strong><small>${escapeHtml(workflow.key)} · ${escapeHtml(workflow.status)} · v${escapeHtml(workflow.version)}</small>${workflow.status === "ACTIVE" ? `<button class="text-button workflow-run" data-id="${escapeHtml(workflow.id)}">${"Run"}</button>` : ""}</article>`).join("")}</div>` : `<p>${"No saved workflow definitions."}</p>`}`;
-      body.querySelector("#workflow-create").addEventListener("click", async () => {
+      section.querySelector("#workflow-actions").innerHTML = `<button class="primary-button" id="workflow-create">＋ Create approval workflow</button>`;
+      body.innerHTML = `${result.items.length ? `<div class="wf-grid">${result.items.map((workflow) => `<article class="provider-card wfc"><header><strong>${escapeHtml(workflow.definition.name)}</strong><span class="pv-tier ${workflow.status === "ACTIVE" ? "free" : "paid"}">${escapeHtml(workflow.status)}</span></header><small>${escapeHtml(workflow.key)} · v${escapeHtml(workflow.version)}</small>${workflow.status === "ACTIVE" ? `<button class="text-button workflow-run" data-id="${escapeHtml(workflow.id)}">${"Run"}</button>` : ""}</article>`).join("")}</div>` : `<p class="pd-empty">No saved workflow definitions yet.</p>`}`;
+      section.querySelector("#workflow-create").addEventListener("click", async () => {
         const suffix = crypto.randomUUID().slice(0, 8);
         try {
           const created = await apiRequest(`/api/v1/projects/${encodeURIComponent(select.value)}/workflows`, { method: "POST", body: { key: `approval-${suffix}`, name: "Approval and completion", version: "1.0.0", steps: [{ id: "approval", name: "Approval", type: "APPROVAL", config: {}, dependsOn: [], retryLimit: 0, timeoutMs: 120000 }, { id: "complete", name: "Complete", type: "WAIT", config: { waitMs: 0 }, dependsOn: ["approval"], retryLimit: 0, timeoutMs: 5000 }] } });

@@ -59,7 +59,7 @@ export const paidKey = (key) => `${key}-paid`;
 /** Saves the key for a paid connection. Chat providers are also checked (model list only, nothing is billed). */
 export async function connectPaidProvider(preset, apiKey, onStep = () => {}) {
   const policy = await apiRequest("/api/v1/platform/model-policies");
-  if (!policy.paidModelsEnabled) throw new Error("Turn on paid models first under Paid models, spending and prices, on this page.");
+  if (!policy.paidModelsEnabled) throw new Error("Turn on paid models first under Settings, Paid models.");
   if (!policy.customProvidersEnabled) {
     const { paidSpentThisMonth: _spent, ...current } = policy;
     await apiRequest("/api/v1/platform/model-policies", { method: "PUT", body: { ...current, customProvidersEnabled: true } });

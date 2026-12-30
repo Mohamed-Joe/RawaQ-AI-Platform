@@ -1,6 +1,7 @@
 import { providerIdentity } from "../provider-identity.js";
 import { providerMark } from "../provider-identity.js";
 import { mountNewItem } from "../new-item.js";
+import { icon } from "../icons.js";
 import { API_BASE, S, apiRequest, content, escapeHtml, openAuth, providerTypesByKey, showToast, t } from "../core.js";
 
 export function renderProjectGovernancePanel(projectId) {
@@ -36,6 +37,9 @@ export function renderProjectGovernancePanel(projectId) {
   void refresh();
 }
 
+export const SPECIALTIES = [["general", "General", "folder-kanban"], ["software", "Software and coding", "code"], ["web", "Websites and apps", "globe"], ["mobile", "Mobile apps", "smartphone"], ["data", "Data and analytics", "chart"], ["database", "Databases", "database"], ["ai", "AI and agents", "bot"], ["design", "Design and images", "image"], ["video", "Video and media", "film"], ["content", "Reports and writing", "file-text"], ["security", "Security", "shield"], ["infra", "Servers and cloud", "server"]];
+const specialtyIcon = (id) => (SPECIALTIES.find((x) => x[0] === id) ?? SPECIALTIES[0])[2];
+
 export async function renderProjects() {
   if (!S.authState) {
     content.innerHTML = `<section class="page-heading"><div><div class="eyebrow">${escapeHtml(t("sections"))}</div><h1>${escapeHtml(t("projectTitle"))}</h1><p class="lead">${escapeHtml(t("projectDesc"))}</p></div></section><section class="panel section-status"><div class="empty-illustration">▦</div><h2>${escapeHtml(t("signInRequired"))}</h2><button class="primary-button" id="projects-sign-in">${escapeHtml(t("signIn"))}</button></section>`;
@@ -43,9 +47,9 @@ export async function renderProjects() {
     return;
   }
   if (S.activeProjectId) { await renderProjectDetail(S.activeProjectId); return; }
-  content.innerHTML = `<section class="page-heading"><div><div class="eyebrow">${escapeHtml(t("sections"))}</div><h1>${escapeHtml(t("projectTitle"))}</h1><p class="lead">${escapeHtml(t("projectDesc"))}</p></div><div id="np-slot"></div></section><form class="panel create-form hidden" id="project-create-form"><ol class="proj-steps"><li><strong>Name it.</strong> Give the project a name; the short code is filled for you.</li><li><strong>Pick a team and a framework</strong> (optional). Agents come from the Agents page.</li><li><strong>Create, then open it</strong> to add tasks, run them and see the files.</li></ol><div class="form-grid"><label>Project name<input name="name" required minlength="2" maxlength="160" placeholder="Online store redesign" /></label><label>Short code<input name="key" required pattern="[A-Z][A-Z0-9_\-]{1,31}" maxlength="32" placeholder="STORE" /><small>A short ID for this project, like STORE. It is not a secret and not an API key. It is filled from the name; change it if you want.</small></label><label class="full-field">Folder on your computer (optional)<input name="localPath" maxlength="500" placeholder="/home/you/projects/my-project" /><small>Where the project files live. It is saved with the project as a note; open the project to get the terminal command that works in this folder.</small></label><label class="full-field">What is this project for?<textarea name="description" maxlength="10000" rows="2" placeholder="One or two sentences about the goal"></textarea></label><label class="full-field">Agent team (optional)<select name="agentKeys" id="project-agent" multiple size="4"></select><small>Pick the agents who work on this project (hold Ctrl or Cmd to pick several). Create agents first on the Agents page.</small></label><label class="full-field">Framework (optional)<select name="framework" id="project-framework"><option value="">No framework</option><option value="orchestrator">Orchestrator</option><option value="workflows">Workflows</option><option value="smart-routing">Smart routing</option></select><small id="project-framework-help">Choose how work is organized in this project.</small></label></div><div class="ag-actions"><button class="primary-button" type="submit">Create project</button><button class="text-button" type="button" id="project-cancel">Cancel</button></div></form><div class="project-grid" id="project-list"><section class="panel loading-state">${escapeHtml(t("loading"))}</section></div>`;
+  content.innerHTML = `<section class="page-heading"><div><div class="eyebrow">${escapeHtml(t("sections"))}</div><h1>${escapeHtml(t("projectTitle"))}</h1><p class="lead">${escapeHtml(t("projectDesc"))}</p></div><div id="np-slot"></div></section><form class="panel create-form hidden" id="project-create-form"><ol class="proj-steps"><li><strong>Name it.</strong> Give the project a name; the short code is filled for you.</li><li><strong>Pick a team and a framework</strong> (optional). Agents come from the Agents page.</li><li><strong>Create, then open it</strong> to add tasks, run them and see the files.</li></ol><div class="form-grid"><label>Project name<input name="name" required minlength="2" maxlength="160" placeholder="Online store redesign" /></label><label>Short code<input name="key" required pattern="[A-Z][A-Z0-9_\\-]{1,31}" maxlength="32" placeholder="STORE" /><small>A short ID for this project, like STORE. It is not a secret and not an API key. It is filled from the name; change it if you want.</small></label><label class="full-field">Folder on your computer (optional)<input name="localPath" maxlength="500" placeholder="/home/you/projects/my-project" /><small>Where the project files live. It is saved with the project as a note; open the project to get the terminal command that works in this folder.</small></label><label class="full-field">Project specialty<select name="specialty">${SPECIALTIES.map(([v, l]) => `<option value="${v}">${escapeHtml(l)}</option>`).join("")}</select><small>It sets the project icon.</small></label><label class="full-field">What is this project for?<textarea name="description" maxlength="10000" rows="2" placeholder="One or two sentences about the goal"></textarea></label><label class="full-field">Agent team (optional)<select name="agentKeys" id="project-agent" multiple size="4"></select><small>Pick the agents who work on this project (hold Ctrl or Cmd to pick several). Create agents first on the Agents page.</small></label><label class="full-field">Framework (optional)<select name="framework" id="project-framework"><option value="">No framework</option><option value="orchestrator">Orchestrator</option><option value="workflows">Workflows</option><option value="smart-routing">Smart routing</option></select><small id="project-framework-help">Choose how work is organized in this project.</small></label></div><div class="ag-actions"><button class="primary-button" type="submit">Create project</button><button class="text-button" type="button" id="project-cancel">Cancel</button></div></form><div class="project-grid" id="project-list"><section class="panel loading-state">${escapeHtml(t("loading"))}</section></div>`;
   { const openForm = () => { const f = document.querySelector("#project-create-form"); f.classList.remove("hidden"); f.scrollIntoView({ block: "center" }); f.elements.name.focus(); };
-    mountNewItem(document.querySelector("#np-slot"), { label: t("newProject"), listLabel: "Open a project", items: await apiRequest("/api/v1/projects").then((r) => r.items.map((x) => ({ id: x.id, name: x.name }))).catch(() => []), onNew: openForm, onPick: (x) => { S.activeProjectId = x.id; void renderProjects(); } }); }
+    mountNewItem(document.querySelector("#np-slot"), { label: t("newProject"), listLabel: "Open a project", items: [], onNew: openForm, onPick: (x) => { S.activeProjectId = x.id; void renderProjects(); } }); }
   document.querySelector("#project-create-form").addEventListener("submit", createProjectFromForm);
   { const f = document.querySelector("#project-create-form");
     document.querySelector("#project-cancel").addEventListener("click", () => f.classList.add("hidden"));
@@ -55,12 +59,47 @@ export async function renderProjects() {
     const FW = { "": "Choose how work is organized in this project.", orchestrator: "Orchestrator: you write one goal and a free model turns it into tasks with roles. It plans only; nothing is executed without your approval.", workflows: "Workflows: ordered steps you define on the Workflows page.", "smart-routing": "Smart routing: each request picks the best enabled free model automatically." };
     f.querySelector("#project-framework").addEventListener("change", (e) => { f.querySelector("#project-framework-help").textContent = FW[e.target.value] || FW[""]; }); }
   const list = document.querySelector("#project-list");
+  list.insertAdjacentHTML("beforebegin", `<form class="pv-filterbar pj-filter" id="pj-filter"><label class="pvf"><span>Show</span><select name="f" aria-label="Project filter"><option value="active">Projects</option><option value="archived">Archived projects</option><option value="all">All projects</option></select></label><div class="pvf-actions"><button type="submit" class="ico-btn" title="Apply filter" aria-label="Apply filter">${icon("check", 22)}</button></div></form>`);
+  let all = [], filter = "active";
+  const card = (p) => {
+    const spec = SPECIALTIES.find((x) => x[0] === p.settings?.specialty) ?? SPECIALTIES[0], archived = p.status === "ARCHIVED";
+    return `<article class="panel pj-card${archived ? " archived" : ""}" data-id="${escapeHtml(p.id)}"><header><span class="project-card-mark" title="${escapeHtml(spec[1])}">${icon(spec[2], 22)}</span><div><strong>${escapeHtml(p.name)}</strong><small>${escapeHtml(p.key)} · ${escapeHtml(spec[1])}${archived ? " · Archived" : ""}</small></div></header>
+      <p>${escapeHtml(p.description || "No description yet.")}</p>
+      <footer><button type="button" class="primary-button" data-act="open">${icon("arrow-up-right", 15)} Open project</button>
+        <span class="pj-icons"><button type="button" class="ico-btn" data-act="edit" title="Edit" aria-label="Edit project">${icon("pencil", 19)}</button>
+        <button type="button" class="ico-btn" data-act="archive" title="${archived ? "Restore" : "Archive"}" aria-label="${archived ? "Restore project" : "Archive project"}">${icon(archived ? "rotate-ccw" : "archive", 19)}</button>
+        <button type="button" class="ico-btn danger" data-act="delete" title="Delete" aria-label="Delete project">${icon("trash", 19)}</button></span></footer>
+      <form class="pj-edit hidden"><input name="name" required minlength="2" maxlength="160" value="${escapeHtml(p.name)}" aria-label="Project name"/><textarea name="description" rows="2" maxlength="10000" aria-label="Description">${escapeHtml(p.description || "")}</textarea>
+        <select name="specialty" aria-label="Specialty">${SPECIALTIES.map(([v, l]) => `<option value="${v}"${v === spec[0] ? " selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select>
+        <div class="ag-actions"><button class="primary-button" type="submit">Save</button><button class="text-button" type="button" data-act="cancel">Cancel</button></div></form></article>`;
+  };
+  const draw = () => {
+    const shown = all.filter((p) => filter === "all" || (filter === "archived") === (p.status === "ARCHIVED"));
+    list.innerHTML = shown.length ? shown.map(card).join("") : `<section class="panel loading-state">${escapeHtml(filter === "archived" ? "No archived projects." : t("noProjects"))}</section>`;
+  };
+  document.querySelector("#pj-filter").addEventListener("submit", (event) => { event.preventDefault(); filter = event.currentTarget.elements.f.value; draw(); });
+  list.addEventListener("click", async (event) => {
+    const b = event.target.closest?.("[data-act]"); if (!b) return;
+    const el = b.closest(".pj-card"), p = all.find((x) => x.id === el.dataset.id), act = b.dataset.act;
+    if (act === "open") { S.activeProjectId = p.id; void renderProjects(); }
+    else if (act === "edit") el.querySelector(".pj-edit").classList.remove("hidden");
+    else if (act === "cancel") el.querySelector(".pj-edit").classList.add("hidden");
+    else if (act === "archive") { try { Object.assign(p, await apiRequest(`/api/v1/projects/${encodeURIComponent(p.id)}`, { method: "PATCH", body: { status: p.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED" } })); showToast(p.status === "ARCHIVED" ? "Project archived" : "Project restored"); draw(); } catch (error) { showToast(error.message); } }
+    else if (act === "delete") {
+      if (!window.confirm(`Delete "${p.name}"? Its tasks and files are deleted too. This cannot be undone. Archive it instead to keep it.`)) return;
+      try { await apiRequest(`/api/v1/projects/${encodeURIComponent(p.id)}`, { method: "DELETE" }); all = all.filter((x) => x.id !== p.id); showToast("Project deleted"); draw(); } catch (error) { showToast(error.message); }
+    }
+  });
+  list.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const el = event.target.closest(".pj-card"), p = all.find((x) => x.id === el.dataset.id), f = event.target.elements;
+    try { Object.assign(p, await apiRequest(`/api/v1/projects/${encodeURIComponent(p.id)}`, { method: "PATCH", body: { name: f.name.value.trim(), description: f.description.value, settings: { ...(p.settings || {}), specialty: f.specialty.value } } })); showToast("Project saved"); draw(); }
+    catch (error) { showToast(error.message); }
+  });
   try {
-    const result = await apiRequest("/api/v1/projects");
+    all = (await apiRequest("/api/v1/projects")).items;
     if (!list.isConnected) return;
-    if (!result.items.length) { list.innerHTML = `<section class="panel loading-state">${escapeHtml(t("noProjects"))}</section>`; return; }
-    list.innerHTML = result.items.map((project) => `<button class="panel project-card" data-project-id="${escapeHtml(project.id)}"><span class="project-card-mark">${escapeHtml(project.key.slice(0, 1))}</span><span class="project-card-copy"><strong>${escapeHtml(project.name)}</strong><small>${escapeHtml(project.key)} · ${escapeHtml(project.status)}</small></span><span class="project-open">↗</span></button>`).join("");
-    list.querySelectorAll("[data-project-id]").forEach((button) => button.addEventListener("click", () => { S.activeProjectId = button.dataset.projectId; void renderProjects(); }));
+    draw();
   } catch (error) { if (list.isConnected) list.innerHTML = `<section class="panel loading-state error-state">${escapeHtml(error.message)}</section>`; }
 }
 
@@ -69,9 +108,9 @@ export async function createProjectFromForm(event) {
   const form = event.currentTarget;
   const values = Object.fromEntries(new FormData(form));
   const button = form.querySelector("button[type=submit]"); button.disabled = true;
-  const { localPath, agentKeys, framework, ...base } = values;
+  const { localPath, agentKeys, framework, specialty, ...base } = values;
   const team = new FormData(form).getAll("agentKeys").map(String).filter(Boolean);
-  const settings = { ...Object.fromEntries(Object.entries({ localPath, framework }).filter(([, v]) => v)), ...(team.length ? { agentKeys: team } : {}) };
+  const settings = { ...Object.fromEntries(Object.entries({ localPath, framework, specialty }).filter(([, v]) => v)), ...(team.length ? { agentKeys: team } : {}) };
   try { await apiRequest("/api/v1/projects", { method: "POST", body: { ...base, ...(Object.keys(settings).length ? { settings } : {}) } }); showToast(t("projectCreated")); S.activeProjectId = null; await renderProjects(); }
   catch (error) { showToast(error.message); button.disabled = false; }
 }
