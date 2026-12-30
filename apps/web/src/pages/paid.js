@@ -1,6 +1,5 @@
 // Paid providers: a section of its own. Everything here uses the owner's own paid keys; free requests never come here.
 import { apiRequest, content, escapeHtml, renderSection, showToast, S, openAuth, t } from "../core.js";
-import { renderPaidPanel } from "../paid-panel.js";
 
 export const PAID_PROVIDERS = [
   { key: "anthropic", kinds: "chat", name: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", logo: "anthropic.svg", url: "https://console.anthropic.com/settings/keys", note: "Claude models." },
@@ -86,10 +85,8 @@ export async function render() {
   content.querySelector(".info-panel")?.remove();
   const section = content.querySelector(".section-status");
   if (!S.authState) { section.innerHTML = `<button class="primary-button" id="paid-sign-in">${escapeHtml(t("signIn"))}</button>`; section.querySelector("button").addEventListener("click", () => openAuth("login")); return; }
-  section.innerHTML = `<section class="panel"><h2>Spending</h2><div id="paid-spend"></div></section>
-    <section class="panel"><h2>Paid providers</h2><p class="st-note">Each uses your own API key from that company. Cards marked "Not routed yet" only link to the provider\u2019s own sign-up page. A ChatGPT or Claude subscription is not an API key.</p><div class="paid-filter" role="group" aria-label="Filter by kind of model">${KINDS.map(([k, l]) => `<button type="button" class="paid-chip" data-kind="${k}">${l}</button>`).join("")}</div><div class="pv-grid" id="paid-cards"></div></section>
+  section.innerHTML = `<section class="panel"><h2>Paid providers</h2><p class="st-note">Each uses your own API key from that company. Cards marked "Not routed yet" only link to the provider\u2019s own sign-up page. A ChatGPT or Claude subscription is not an API key.</p><div class="paid-filter" role="group" aria-label="Filter by kind of model">${KINDS.map(([k, l]) => `<button type="button" class="paid-chip" data-kind="${k}">${l}</button>`).join("")}</div><div class="pv-grid" id="paid-cards"></div></section>
     <section class="panel"><h2>Image and video models</h2><p class="st-note">Enter the price of one run from the provider's pricing page. Every run is counted against the monthly limit.</p><div id="paid-media"></div></section>`;
-  await renderPaidPanel(section.querySelector("#paid-spend"));
   await Promise.all([renderCards(section.querySelector("#paid-cards")), renderMedia(section.querySelector("#paid-media"))]);
 }
 

@@ -1072,3 +1072,18 @@ html[lang="ar"] :is(h1,h2,h3,h4),html[lang="ur"] :is(h1,h2,h3,h4){font-family:In
 .st-note+.pv-grid{margin-top:16px}
 /* The side menu scrolls: its last visible item fades out instead of being cut off */
 html:root .sidebar>.nav{-webkit-mask-image:linear-gradient(#000 calc(100% - 22px),transparent);mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}
+/* Spacing: buttons never touch the text or fields around them */
+.panel button+button,.panel .primary-button+.secondary-button,.panel a.primary-button+a{margin-inline-start:10px}
+.panel :is(input,select,textarea)+:is(button,.primary-button),.panel :is(p,span,small)+:is(button,.primary-button,.secondary-button){margin-top:10px}
+.panel :is(button,.primary-button,.secondary-button){margin-block:4px}
+.panel p{margin-block:0 12px;line-height:1.6}
+.panel p+p{margin-top:12px}
+.panel h2{margin-block:0 10px}
+.pv-card{gap:14px;padding:18px}
+.pv-card footer{padding-top:12px;margin-top:auto}
+.ni{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.ni-toggle{white-space:nowrap}
+.project-card{gap:14px;padding:16px 18px;text-align:start}
+.project-card-copy{display:grid;gap:4px;min-width:0}
+.page-heading{gap:16px 24px;flex-wrap:wrap}
+.page-heading .lead{margin-top:8px;max-width:70ch}

@@ -6,7 +6,7 @@ import { S, apiRequest, bindRouteButtons, checkApiHealth, content, escapeHtml, n
 async function mountProjectsButton() {
   let items = [];
   if (S.authState) { try { items = (await apiRequest("/api/v1/projects")).items.map((p) => ({ id: p.id, name: p.name })); } catch { items = []; } }
-  mountNewItem(document.querySelector("#np-slot"), { label: t("newProject"), listLabel: "Your projects", items, onNew: () => navigate("/projects/new"), onPick: (p) => { S.activeProjectId = p.id; navigate("/projects"); } });
+  mountNewItem(document.querySelector("#np-slot"), { label: t("newProject"), listLabel: "Open a project", items, onNew: () => navigate("/projects/new"), onPick: (p) => { S.activeProjectId = p.id; navigate("/projects"); } });
 }
 
 export function renderDashboard() {
