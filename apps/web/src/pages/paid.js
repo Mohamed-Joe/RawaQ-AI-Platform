@@ -1,5 +1,5 @@
 // Paid providers: a section of its own. Everything here uses the owner's own paid keys; free requests never come here.
-import { apiRequest, content, escapeHtml, renderSection, showToast, S, openAuth, t } from "../core.js";
+import { apiRequest, escapeHtml, navigate, showToast } from "../core.js";
 
 export const PAID_PROVIDERS = [
   { key: "anthropic", kinds: "chat", name: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", logo: "anthropic.svg", url: "https://console.anthropic.com/settings/keys", note: "Claude models." },
@@ -16,7 +16,7 @@ export const PAID_PROVIDERS = [
 
 // Content platforms listed with their official logo and sign-up page. RawaQ routes image and video only through Replicate, fal and OpenAI-compatible
 // image endpoints, so these have no Connect form: they link to the provider's own page to register or get an API key.
-const MEDIA_ONLY = [
+export const MEDIA_ONLY = [
   ["stability", "Stability AI", "image,edit,3d", "stability-color.svg", "https://platform.stability.ai/account/keys", "Stable Diffusion images, editing and 3D."],
   ["bfl", "Black Forest Labs (FLUX)", "image,edit", "bfl.svg", "https://dashboard.bfl.ai/", "FLUX image generation and editing."],
   ["ideogram", "Ideogram", "image,edit", "ideogram.svg", "https://developer.ideogram.ai/", "Images with readable text."],
@@ -51,15 +51,15 @@ const MEDIA_ONLY = [
   ["meshy", "Meshy", "3d", "meshy-color.svg", "https://www.meshy.ai/", "Text and image to 3D."],
   ["tripo", "Tripo", "3d", "tripo-color.svg", "https://www.tripo3d.ai/", "Text and image to 3D."],
 ].map(([key, name, kinds, logo, url, note]) => ({ key, name, kinds, logo, url, note, linkOnly: true }));
-const KINDS = [["all", "All"], ["chat", "Chat"], ["image", "Image"], ["video", "Video"], ["edit", "Editing and montage"], ["3d", "3D"], ["audio", "Audio"]];
-const ALL_PAID = () => [...PAID_PROVIDERS, ...MEDIA_ONLY];
+export const KINDS = [["all", "All"], ["chat", "Chat"], ["image", "Image"], ["video", "Video"], ["edit", "Editing and montage"], ["3d", "3D"], ["audio", "Audio"]];
+export const ALL_PAID = () => [...PAID_PROVIDERS, ...MEDIA_ONLY];
 
-const paidKey = (key) => `${key}-paid`;
+export const paidKey = (key) => `${key}-paid`;
 
 /** Saves the key for a paid connection. Chat providers are also checked (model list only, nothing is billed). */
 export async function connectPaidProvider(preset, apiKey, onStep = () => {}) {
   const policy = await apiRequest("/api/v1/platform/model-policies");
-  if (!policy.paidModelsEnabled) throw new Error("Turn on paid models first (form above).");
+  if (!policy.paidModelsEnabled) throw new Error("Turn on paid models first under Paid models, spending and prices, on this page.");
   if (!policy.customProvidersEnabled) {
     const { paidSpentThisMonth: _spent, ...current } = policy;
     await apiRequest("/api/v1/platform/model-policies", { method: "PUT", body: { ...current, customProvidersEnabled: true } });
@@ -82,52 +82,10 @@ export async function connectPaidProvider(preset, apiKey, onStep = () => {}) {
   return { ok: true, models: result.discoveredModels ?? 0 };
 }
 
-export async function render() {
-  renderSection("paid", t("paidTitle"), "$");
-  content.querySelector(".info-panel")?.remove();
-  const section = content.querySelector(".section-status");
-  if (!S.authState) { section.innerHTML = `<button class="primary-button" id="paid-sign-in">${escapeHtml(t("signIn"))}</button>`; section.querySelector("button").addEventListener("click", () => openAuth("login")); return; }
-  section.innerHTML = `<section class="panel"><h2>Paid providers</h2><p class="st-note">Each uses your own API key from that company. Cards marked "Not routed yet" only link to the provider\u2019s own sign-up page. A ChatGPT or Claude subscription is not an API key.</p><div class="paid-filter" role="group" aria-label="Filter by kind of model">${KINDS.map(([k, l]) => `<button type="button" class="paid-chip" data-kind="${k}">${l}</button>`).join("")}</div><div class="pv-grid" id="paid-cards"></div></section>
-    <section class="panel"><h2>Image and video models</h2><p class="st-note">Enter the price of one run from the provider's pricing page. Every run is counted against the monthly limit.</p><div id="paid-media"></div></section>`;
-  await Promise.all([renderCards(section.querySelector("#paid-cards")), renderMedia(section.querySelector("#paid-media"))]);
-}
+// The paid providers now live on the one Providers page.
+export async function render() { navigate("/providers"); }
 
-async function renderCards(grid) {
-  let saved = [];
-  try { saved = (await apiRequest("/api/v1/providers")).items; } catch (error) { grid.innerHTML = `<p class="pd-empty">${escapeHtml(error.message)}</p>`; return; }
-  const byKey = new Map(saved.map((p) => [p.key, p]));
-  const card = (p) => {
-    const has = byKey.has(paidKey(p.key));
-    if (p.linkOnly) return `<article class="pv-card" data-kinds="${p.kinds}"><header><img class="paid-logo" src="/assets/providers/${p.logo}" alt="" width="28" height="28"/><div><strong>${escapeHtml(p.name)}</strong>
-      <span class="pv-status off"><i></i>Not routed yet</span></div></header><p>${escapeHtml(p.note)}</p>
-      <footer><a class="pv-docs" href="${p.url}" target="_blank" rel="noopener noreferrer">Register or get an API key</a></footer></article>`;
-    return `<article class="pv-card" data-kinds="${p.kinds}"><header><img class="paid-logo" src="/assets/providers/${p.logo}" alt="" width="28" height="28"/><div><strong>${escapeHtml(p.name)}</strong>
-      <span class="pv-status ${has ? "ok" : "off"}"><i></i>${has ? "Key saved" : "No key"}</span></div></header>
-      <p>${escapeHtml(p.note)}</p>
-      <form data-key="${p.key}"><input type="password" name="apiKey" autocomplete="off" placeholder="API key" aria-label="API key for ${escapeHtml(p.name)}" required/>
-      <button class="primary-button" type="submit">${has ? "Replace key" : "Connect"}</button><p class="pd-msg" role="status"></p></form>
-      <footer><a class="pv-docs" href="${p.url}" target="_blank" rel="noopener noreferrer">Get an API key</a></footer></article>`;
-  };
-  grid.innerHTML = ALL_PAID().map(card).join("");
-  const bar = grid.parentElement.querySelector(".paid-filter");
-  const apply = (kind) => { bar.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === kind))); grid.querySelectorAll(".pv-card").forEach((c) => { c.hidden = kind !== "all" && !c.dataset.kinds.split(",").includes(kind); }); };
-  bar.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => apply(b.dataset.kind))); apply("all");
-  grid.querySelectorAll("form").forEach((form) => form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const preset = PAID_PROVIDERS.find((p) => p.key === form.dataset.key);
-    const button = form.querySelector("button"), msg = form.querySelector(".pd-msg"), apiKey = form.apiKey.value;
-    button.disabled = true; msg.className = "pd-msg warn";
-    try {
-      const result = await connectPaidProvider(preset, apiKey, (step) => { msg.textContent = step; });
-      form.reset();
-      if (result.ok) { showToast(`${preset.name}: key saved`); await render(); return; }
-      msg.className = "pd-msg bad"; msg.textContent = `The check failed: ${result.error}.`;
-    } catch (error) { msg.className = "pd-msg bad"; msg.textContent = error.message; }
-    button.disabled = false;
-  }));
-}
-
-async function renderMedia(body) {
+export async function renderMedia(body) {
   let items, providers;
   try {
     items = (await apiRequest("/api/v1/media/models")).items;

@@ -2,6 +2,7 @@
 import { findInCatalog } from "../provider-catalog.js";
 import { connectProvider, customPreset, ensureConnectionsAllowed, isConnected } from "../provider-connect-flow.js";
 import { generatedMark } from "../provider-identity.js";
+import { PAID_PROVIDERS, connectPaidProvider } from "./paid.js";
 import { S, apiRequest, content, escapeHtml, openAuth, renderSection, showToast } from "../core.js";
 
 export async function renderProviderDetail(key) {
@@ -15,6 +16,7 @@ export async function renderProviderDetail(key) {
   const section = content.querySelector(".section-status");
   if (!preset) { section.innerHTML = `<p class="error-state">Unknown provider.</p><a class="primary-button" href="/providers">Back to providers</a>`; return; }
   if (!S.authState) { section.innerHTML = `<button class="primary-button" id="pd-sign-in">Sign in</button>`; section.querySelector("#pd-sign-in").addEventListener("click", () => openAuth("login")); return; }
+  const paidPreset = key.endsWith("-paid") ? PAID_PROVIDERS.find((p) => `${p.key}-paid` === key) : null;
   const policy = await ensureConnectionsAllowed();
   let saved = null;
   try { saved = (await apiRequest("/api/v1/providers")).items.find((p) => p.key === key) ?? null; } catch { /* page still usable */ }
@@ -38,7 +40,7 @@ export async function renderProviderDetail(key) {
       ${preset.custom && saved ? `<form class="panel pd-form" id="pd-url"><h3>API address</h3><input type="url" name="baseUrl" value="${escapeHtml(saved.baseUrl)}" aria-label="API address" required/><button class="primary-button" type="submit">Save</button></form>` : ""}
       ${saved ? `<button type="button" class="text-button" id="pd-remove">Remove this provider</button>` : ""}
       <section class="panel pd-models"><div class="pd-models-head"><h3>Models</h3><button class="text-button hidden" id="pd-refresh" type="button">Refresh</button><button class="text-button" id="pd-verify" type="button">Run live test</button></div><div id="pd-verify-result" role="status"></div><div id="pd-model-list"></div></section>
-    </div><aside class="pd-col"><section class="panel pd-usage"><h3>Usage per model</h3><div id="pd-usage"></div></section></aside></div>`;
+    </div><aside class="pd-col"><section class="panel pd-plan"><h3>Plan and usage</h3><div id="pd-plan"></div></section><section class="panel pd-usage"><h3>Usage per model</h3><div id="pd-usage"></div></section></aside></div>`;
   const msg = section.querySelector("#pd-msg");
   const status = section.querySelector("#pd-status");
   const list = section.querySelector("#pd-model-list");
@@ -59,10 +61,10 @@ export async function renderProviderDetail(key) {
       const { items } = await apiRequest(`/api/v1/providers/${encodeURIComponent(provider.id)}/models`);
       const free = items.filter(isFree), paid = items.filter(isPaid), unknown = items.filter((m) => !isFree(m) && !isPaid(m));
       const group = (title, models) => models.length ? `<details class="pd-dropdown"><summary>${escapeHtml(title)} <b>${models.length}</b></summary><ul class="pd-model-grid">${models.map(row).join("")}</ul></details>` : "";
-      list.innerHTML = (group("Free models", free) + group("Pricing not verified", unknown)) || `<p class="pd-empty">No free models found for this key.</p>`;
+      list.innerHTML = (group("Free models", free) + (paidPreset ? group("Paid models", paid) : "") + group("Pricing not verified", unknown)) || `<p class="pd-empty">No free models found for this key.</p>`;
       // Listed is not the same as usable: say why nothing here can run yet.
       if (!free.length && unknown.length) list.insertAdjacentHTML("afterbegin", `<p class="pd-note">The key works and ${unknown.length} models were found, but none is proven free, so none can run.${preset.freeTier?.summary ? ` ${escapeHtml(preset.freeTier.summary)}` : ""}</p>`);
-      if (paid.length) list.insertAdjacentHTML("beforeend", `<p class="pd-note">${paid.length} paid models are not part of the free tier. Set their prices under Settings, Paid models.</p>`);
+      if (paid.length && !paidPreset) list.insertAdjacentHTML("beforeend", `<p class="pd-note">${paid.length} paid models are not part of the free tier. Set their prices under Settings, Paid models.</p>`);
       list.querySelectorAll("[data-enable]").forEach((b) => b.addEventListener("click", async () => { const { openEnableDialog } = await import("../model-enable.js"); openEnableDialog(provider, items.find((m) => m.modelId === b.dataset.enable), () => loadModels(provider, true)); }));
       const shown = [...free, ...unknown];
       usage.innerHTML = `<p class="pd-empty">Usage is recorded when requests run through the gateway. None recorded yet, and ${escapeHtml(preset.name)} does not report usage through its API.</p>
@@ -70,6 +72,31 @@ export async function renderProviderDetail(key) {
     } catch (error) { list.innerHTML = `<p class="error-state">${escapeHtml(error.message)}</p>`; }
   };
   await loadModels(saved, ok);
+  const planBox = section.querySelector("#pd-plan");
+  const loadPlan = async () => {
+    if (!saved) { planBox.innerHTML = `<p class="pd-empty">Connect a key to see its plan and usage.</p>`; return; }
+    try {
+      const d = await apiRequest(`/api/v1/providers/${encodeURIComponent(saved.id)}/plan`);
+      const n = (v) => Number(v || 0).toLocaleString();
+      const line = (label, u, cap) => `<li><strong>${label}</strong><span>${n(u.requests)} requests · ${n(u.inputTokens + u.outputTokens)} tokens${cap ? ` of ${n(cap)}` : ""}${u.costUsd ? ` · $${u.costUsd.toFixed(4)}` : ""}${u.unknownTokenRequests ? ` · ${n(u.unknownTokenRequests)} without a token count` : ""}</span></li>`;
+      const pl = d.plan || {};
+      planBox.innerHTML = `<ul class="pd-usage-list">${line("Today", d.today, pl.dailyTokens)}${line("This month", d.month, pl.monthlyTokens)}</ul>
+        <p class="pd-note">Counted from the requests that went through RawaQ. Your provider's own dashboard may show more if the key is used elsewhere.</p>
+        <details class="pd-dropdown"><summary>Subscribed plan ${pl.name ? `<b>${escapeHtml(pl.name)}</b>` : ""}</summary><form id="pd-plan-form" class="pd-form">
+          <input name="name" placeholder="Plan name (for example Pro)" value="${escapeHtml(pl.name || "")}" aria-label="Plan name"/>
+          <input name="monthlyTokens" type="number" min="0" placeholder="Tokens per month" value="${pl.monthlyTokens ?? ""}" aria-label="Tokens per month"/>
+          <input name="dailyTokens" type="number" min="0" placeholder="Tokens per day" value="${pl.dailyTokens ?? ""}" aria-label="Tokens per day"/>
+          <input name="monthlyBudgetUsd" type="number" min="0" step="0.01" placeholder="Monthly budget in USD" value="${pl.monthlyBudgetUsd ?? ""}" aria-label="Monthly budget in USD"/>
+          <button class="primary-button" type="submit">Save plan</button><p class="pd-msg" role="status"></p></form></details>`;
+      planBox.querySelector("#pd-plan-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const f = event.currentTarget.elements, num = (x) => (x.value === "" ? null : Number(x.value));
+        try { await apiRequest(`/api/v1/providers/${encodeURIComponent(saved.id)}/plan`, { method: "PUT", body: { name: f.name.value.trim(), monthlyTokens: num(f.monthlyTokens), dailyTokens: num(f.dailyTokens), monthlyBudgetUsd: num(f.monthlyBudgetUsd) } }); showToast("Plan saved"); await loadPlan(); }
+        catch (error) { showToast(error.message); }
+      });
+    } catch (error) { planBox.innerHTML = `<p class="error-state">${escapeHtml(error.message)}</p>`; }
+  };
+  await loadPlan();
   section.querySelector("#pd-url")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     try { await apiRequest(`/api/v1/providers/${encodeURIComponent(saved.id)}`, { method: "PATCH", body: { baseUrl: event.currentTarget.elements.baseUrl.value.trim() } }); showToast("Address saved. Press Refresh or enter the key again to check it."); }
@@ -109,7 +136,7 @@ export async function renderProviderDetail(key) {
     if (!apiKey) return;
     button.disabled = true; msg.className = "pd-msg warn";
     try {
-      const result = await connectProvider(preset, apiKey, (step) => { msg.textContent = step; });
+      const result = await (paidPreset ? connectPaidProvider(paidPreset, apiKey, (step) => { msg.textContent = step; }) : connectProvider(preset, apiKey, (step) => { msg.textContent = step; }));
       input.value = "";
       saved = result.provider;
       if (result.ok) { status.className = "pv-status ok"; status.querySelector("b").textContent = "Connected"; msg.className = "pd-msg ok"; msg.textContent = "Key verified."; await loadModels(saved, true); }

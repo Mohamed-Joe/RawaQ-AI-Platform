@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { ProviderConnectService } from "./modules/providers/provider-connect.service";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z, ZodError } from "zod";
+import { ProviderPlanService } from "./modules/providers/provider-plan.service";
 import { ToolBridgeService } from "./modules/integrations/tool-bridge.service";
 import { TOOL_KEYS, ToolsService, type ToolKey } from "./modules/integrations/tools.service";
 import { McpService } from "./modules/integrations/mcp.service";
@@ -50,6 +51,7 @@ const accountLinks = new OAuthLinkService();
 const mcpServers = new McpService();
 const thirdPartyTools = new ToolsService();
 const toolBridge = new ToolBridgeService();
+const providerPlans = new ProviderPlanService();
 const providerConnect = new ProviderConnectService(providers);
 const modelRepository = new PrismaModelRepository();
 const modelSelection = providerRuntime.modelSelection;
@@ -859,6 +861,12 @@ async function route(request: IncomingMessage, response: ServerResponse, request
   }
   if (path === "/api/v1/providers" && method === "POST") {
     send(response, 201, await providers.create(actor, await readJson(request)), requestId);
+    return;
+  }
+  const providerPlanMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/plan$/);
+  if (providerPlanMatch && (method === "GET" || method === "PUT")) {
+    await authorization.assertPermission(actor.tenantId, actor.userId, "provider.manage");
+    send(response, 200, method === "GET" ? await providerPlans.get(actor, providerPlanMatch[1]!) : await providerPlans.set(actor, providerPlanMatch[1]!, await readJson(request)), requestId);
     return;
   }
   const providerUsageMatch = path.match(/^\/api\/v1\/providers\/([a-zA-Z0-9_-]+)\/usage$/);

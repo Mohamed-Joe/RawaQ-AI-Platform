@@ -1,4 +1,3 @@
-import { renderLocal } from "./local-models.js";
 import { renderModelStatus } from "../model-status.js";
 import { providerLogo } from "../logo-chip.js";
 import { S, apiRequest, brandMark, content, escapeHtml, openAuth, providerTypesByKey, renderSection, showToast, t } from "../core.js";
@@ -45,10 +44,10 @@ export async function renderModels() {
       const rows = cards.filter((x) => x.rateLimits?.quota).map((x) => `<li><strong>${escapeHtml(x.displayName || x.modelId)}</strong><small>${escapeHtml(x.providerName)} · ${x.enabled ? "On" : "Off"}</small><span>${Object.entries(x.rateLimits.quota).map(([k, v]) => { const u = used.get(`${x.providerName}|${x.modelId}|${k}`); const unit = k.startsWith("tokens") ? "tokens" : "requests"; const per = k.endsWith("Minute") ? "per minute" : k.endsWith("Day") ? "per day" : "per month"; return u ? `${u.used} of ${u.allowed} ${unit} ${per}, ${u.remaining} left` : `limit ${v} ${unit} ${per}${x.enabled ? "" : " (model is off)"}`; }).join(" · ")}</span></li>`).join("");
       const usedRows = (warnings?.used || []).length ? `<ul class="st-list used-list">${warnings.used.map((u) => `<li class="used-row">${providerLogo(u.provider, 32)}<div><strong>${escapeHtml(u.model)}</strong><small>${escapeHtml(u.provider)}</small></div><span>${u.requests} request${u.requests === 1 ? "" : "s"} · ${u.inputTokens + u.outputTokens} tokens · last ${escapeHtml(String(u.lastUsedAt || "").replace("T", " ").slice(0, 16))}</span></li>`).join("")}</ul>` : "<p class=\"lv-note\">No model has served a request yet.</p>";
       const tabs = document.createElement("div");
-      tabs.innerHTML = `<nav class="ag-tabs" role="tablist"><button type="button" role="tab" class="ag-tab active" data-mt="free">Free</button><button type="button" role="tab" class="ag-tab" data-mt="quota">Free quota, then paid</button><button type="button" role="tab" class="ag-tab" data-mt="paid">Paid</button><button type="button" role="tab" class="ag-tab" data-mt="local">Local</button><button type="button" role="tab" class="ag-tab" data-mt="gateways">Third-party gateways</button><button type="button" role="tab" class="ag-tab" data-mt="unknown">Price not confirmed</button><button type="button" role="tab" class="ag-tab" data-mt="usage">Usage and limits</button><button type="button" role="tab" class="ag-tab" data-mt="status">Status and tests</button></nav><div id="mdl-usage" class="hidden"><h3>Models used</h3>${usedRows}<h3>Free limits</h3><ul class="st-list">${rows || "<li>No limits recorded yet.</li>"}</ul></div>`;
+      tabs.innerHTML = `<nav class="ag-tabs" role="tablist"><button type="button" role="tab" class="ag-tab active" data-mt="free">Free</button><button type="button" role="tab" class="ag-tab" data-mt="quota">Free quota, then paid</button><button type="button" role="tab" class="ag-tab" data-mt="paid">Paid</button><button type="button" role="tab" class="ag-tab" data-mt="gateways">Third-party gateways</button><button type="button" role="tab" class="ag-tab" data-mt="unknown">Price not confirmed</button><button type="button" role="tab" class="ag-tab" data-mt="usage">Usage and limits</button><button type="button" role="tab" class="ag-tab" data-mt="status">Status and tests</button></nav><div id="mdl-usage" class="hidden"><h3>Models used</h3>${usedRows}<h3>Free limits</h3><ul class="st-list">${rows || "<li>No limits recorded yet.</li>"}</ul></div>`;
       section.prepend(tabs);
       const body = [...section.children].filter((el) => el !== tabs);
-      for (const id of ["mdl-paid", "mdl-gateways", "mdl-local", "mdl-unknown", "mdl-status"]) { const panel = document.createElement("div"); panel.id = id; panel.className = "hidden"; section.append(panel); }
+      for (const id of ["mdl-paid", "mdl-gateways", "mdl-unknown", "mdl-status"]) { const panel = document.createElement("div"); panel.id = id; panel.className = "hidden"; section.append(panel); }
       section.querySelector("#mdl-paid").innerHTML = paidSection(paidModels);
       section.querySelector("#mdl-gateways").innerHTML = gatewaySection(connected);
       section.querySelector("#mdl-unknown").innerHTML = `<section class="panel"><h2>Price not confirmed</h2><p class="st-note">The provider does not publish a price for these models, so they are not called until they are confirmed free.</p>${modelGroups(unknownModels)}</section>`;
@@ -58,8 +57,7 @@ export async function renderModels() {
         tabs.querySelectorAll("[data-mt]").forEach((x) => x.classList.toggle("active", x === b));
         body.forEach((el) => el.classList.toggle("hidden", !catalog));
         tabs.querySelector("#mdl-usage").classList.toggle("hidden", name !== "usage");
-        for (const key of ["paid", "gateways", "local", "unknown", "status"]) section.querySelector(`#mdl-${key}`).classList.toggle("hidden", name !== key);
-        if (name === "local" && !loaded.has(name)) { loaded.add(name); renderLocal(section.querySelector("#mdl-local")); }
+        for (const key of ["paid", "gateways", "unknown", "status"]) section.querySelector(`#mdl-${key}`).classList.toggle("hidden", name !== key);
         if (name === "status" && !loaded.has(name)) { loaded.add(name); renderModelStatus(section.querySelector("#mdl-status")); }
         if (catalog) { tier = name; redraw(); }
       }));

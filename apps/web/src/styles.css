@@ -1098,3 +1098,12 @@ html:root .sidebar>.nav{-webkit-mask-image:linear-gradient(#000 calc(100% - 22px
 .mcp-result ul{margin:8px 0 0;padding-inline-start:18px;display:grid;gap:6px;font-size:13px;max-height:220px;overflow:auto}
 .mcp-ok{color:var(--ok,#4ade80);margin:0}
 .mcp-server footer{gap:12px}
+
+.pv-filters{display:grid;gap:2px;margin:6px 0 14px}.pv-filters .paid-filter{margin:4px 0}
+.pv-badges{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pv-tier{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line)}
+.pv-tier.free{color:#2fbf85}.pv-tier.paid{color:#e0a43a}.pv-tier.both{color:#6aa6ff}
+.pv-card footer{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:auto}
+.pv-paid{border-top:1px solid var(--line);padding-top:8px}.pv-paid form{display:grid;gap:8px;margin:8px 0}
+.pv-card[hidden]{display:none}
+.pd-plan .pd-form{display:grid;gap:8px;margin-top:8px;border:0;padding:0}
