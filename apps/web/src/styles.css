@@ -1205,3 +1205,37 @@ html:root .content .ig-card{align-content:start;min-height:176px}
 :root:root:root .ig-actions .primary-button{min-height:34px;padding:0 16px;font-size:13px;border-radius:8px}
 :root:root:root:root .ig-actions .text-button{border:0!important;background:none!important;min-height:34px;padding:0 4px;color:var(--accent)}
 :root:root:root:root .ig-actions .text-button:hover{text-decoration:underline;text-underline-offset:4px}
+
+/* ===== Interaction layer (final): buttons, links, cards and hover share one set of rules =====
+   Primary   outlined in the accent colour, fills softly on hover, fully on press.
+   Secondary outlined in the neutral line colour, accent on hover.
+   Text      no border, accent text, underline on hover.   Danger  red variant of text/secondary.
+   Cards     one radius, one border, border tint plus soft shadow on hover (cards that open something). */
+:root{--hv:color-mix(in srgb,var(--sky) 14%,transparent);--ring:color-mix(in srgb,var(--sky) 55%,transparent);--card-hover:color-mix(in srgb,var(--sky) 50%,var(--line))}
+:root:root:root:root:root:root :is(button.primary-button,a.primary-button,.auth-submit,.login-screen button[type=submit]){border:1.5px solid var(--sky)!important;color:var(--sky)!important;font-weight:650;transition:background-color .16s ease,box-shadow .16s ease,color .16s ease!important}
+:root:root:root:root:root:root :is(button.primary-button,a.primary-button,.auth-submit,.login-screen button[type=submit]):not(:disabled):hover{background:var(--hv)!important;box-shadow:0 0 0 3px var(--ring)!important}
+:root:root:root:root:root:root :is(.secondary-button,.help-button,.ag-tab):not(.active){border:1px solid var(--line)!important;color:var(--text)!important}
+:root:root:root:root:root:root :is(.secondary-button,.help-button,.ag-tab):not(.active):hover{border-color:var(--sky)!important;color:var(--sky)!important;background:var(--hv)!important}
+:root:root:root:root:root:root .text-button{border:0!important;border-radius:8px!important;padding:0 10px!important;min-height:34px!important;background:none!important;color:var(--sky)!important;font-weight:600;text-decoration:none}
+:root:root:root:root:root:root .text-button:hover{background:var(--hv)!important;text-decoration:underline;text-underline-offset:4px}
+:root:root:root:root:root:root .text-button:active{background:color-mix(in srgb,var(--sky) 24%,transparent)!important;color:var(--sky)!important}
+:root:root:root:root:root:root :is(.text-button,.secondary-button,button).danger,:root:root:root:root:root:root :is(.text-button,button)[class*="delete"],:root:root:root:root:root:root .text-button.session-revoke,:root:root:root:root:root:root .text-button.runtime-revoke,:root:root:root:root:root:root .text-button.user-disable{color:#ef6b73!important}
+:root:root:root:root:root:root :is(.text-button,.secondary-button,button).danger:hover,:root:root:root:root:root:root .text-button.session-revoke:hover,:root:root:root:root:root:root .text-button.runtime-revoke:hover,:root:root:root:root:root:root .text-button.user-disable:hover{background:color-mix(in srgb,#ef6b73 14%,transparent)!important}
+:root:root:root:root:root:root :is(button,a):disabled,:root:root:root:root:root:root .disabled-button,:root:root:root:root:root:root [aria-disabled=true]{opacity:.45;cursor:not-allowed;box-shadow:none!important;background:none!important}
+:root:root:root:root:root:root :is(button,a.primary-button,a.secondary-button,summary):not(:disabled){cursor:pointer}
+/* Links inside page content */
+.content a:not([class]),.content p a,.content li a,.pd-about a{color:var(--sky);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--sky) 40%,transparent);text-underline-offset:3px;transition:text-decoration-color .15s ease,color .15s ease}
+.content a:not([class]):hover,.content p a:hover,.content li a:hover,.pd-about a:hover{text-decoration-color:currentColor}
+/* Cards: one radius, one border, one hover */
+.content :is(.pv-card,.pj-card,.uc,.rc,.wfc,.ig-card,.mdl-provider,.mdl-card,.ecosystem-card,.provider-card){border-radius:14px;border:1px solid var(--line);transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease}
+.content :is(.pv-card,.pj-card,.uc,.rc,.wfc,.ig-card,.mdl-card,.ecosystem-card,.provider-card):hover{border-color:var(--card-hover);box-shadow:0 8px 24px color-mix(in srgb,#000 22%,transparent)}
+html[data-theme=light] .content :is(.pv-card,.pj-card,.uc,.rc,.wfc,.ig-card,.mdl-card,.ecosystem-card,.provider-card):hover{box-shadow:0 8px 24px #1a2a5018}
+.content .mdl-provider>summary{border-radius:12px;transition:background-color .15s ease}.content .mdl-provider>summary:hover{background:var(--hv)}
+.content :is(.pv-card,.pj-card,.uc,.rc,.wfc,.ig-card):focus-within{border-color:var(--sky)}
+/* Rows and list items that open something */
+.content :is(.st-list li,.setup-item,.pd-model-grid li):hover{background:color-mix(in srgb,var(--sky) 6%,transparent)}
+.content :is(input,select,textarea):hover:not(:focus){border-color:color-mix(in srgb,var(--sky) 45%,var(--line))}
+.content :is(input,select,textarea):focus{border-color:var(--sky);outline:0;box-shadow:0 0 0 3px var(--ring)}
+@media(hover:none){.content :is(.pv-card,.pj-card,.uc,.rc,.wfc,.ig-card,.mdl-card):hover{box-shadow:none}}
+@media(prefers-reduced-motion:reduce){.content *{transition:none!important}}
+:root:root:root:root:root:root .pj-card footer :is(button,a){font-size:13px}
