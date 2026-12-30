@@ -1,6 +1,6 @@
 // Third-party AI platforms: other tools and services people use next to RawaQ. A directory with each platform's own logo and site.
 // Nothing here is connected or billed by RawaQ; open the platform's page to sign up or read its documentation.
-import { content, escapeHtml, renderSection, t } from "../core.js";
+import { API_BASE, S, apiRequest, content, escapeHtml, renderSection, showToast, t } from "../core.js";
 
 const PLATFORMS = [
   ["Free LLM API", "", "https://freellmapi.co/", "A free LLM API service. RawaQ also has a ready preset for it on the Providers page."],
@@ -22,4 +22,35 @@ export async function render() {
   const section = content.querySelector(".section-status");
   section.innerHTML = `<section class="panel"><h2>Platforms next to RawaQ</h2><p class="st-note">Official sites of other AI platforms. RawaQ does not connect to, bill or manage them from this page.</p>
     <div class="pv-grid">${PLATFORMS.map(([name, logo, url, note]) => `<article class="pv-card"><header>${logo ? `<img class="paid-logo" src="/assets/providers/${logo}" alt="" width="28" height="28"/>` : `<span class="paid-logo paid-initial" aria-hidden="true">${escapeHtml(name.slice(0, 1))}</span>`}<div><strong>${escapeHtml(name)}</strong></div></header><p>${escapeHtml(note)}</p><footer><a class="pv-docs" href="${url}" target="_blank" rel="noopener noreferrer">Open the official site</a></footer></article>`).join("")}</div></section>`;
+  void renderInstallPanel(section);
+}
+
+const TOOL_ERRORS = { TOOL_INSTALL_FAILED: "The install did not finish. Check the internet connection and try again.", TOOL_INSTALL_TIMEOUT: "The install took too long and was stopped.", TOOL_BUSY: "Another install is running. Wait for it to finish." };
+const toolError = (e) => TOOL_ERRORS[String(e.message).toUpperCase().replace(/[^A-Z]+/g, "_").replace(/^_|_$/g, "")] || e.message;
+
+async function renderInstallPanel(section) {
+  if (!S.authState) return;
+  section.insertAdjacentHTML("afterbegin", `<section class="panel" id="tool-panel"><h2>Install next to RawaQ</h2><p class="st-note">Open-source tools that RawaQ can install inside its own data folder. Nothing is installed system-wide. After installing, point the tool at the address below with a key from a project.</p><p class="st-note">Address: <code>${escapeHtml((API_BASE === "" ? location.origin : API_BASE).replace(/\/+$/, ""))}/v1</code></p><div class="pv-grid" id="tool-list"><p class="st-note">Loading…</p></div></section>`);
+  const list = section.querySelector("#tool-list");
+  const draw = async () => {
+    let items;
+    try { ({ items } = await apiRequest("/api/v1/tools")); } catch (error) { list.innerHTML = `<p class="error-state">${escapeHtml(error.status === 404 ? "Restart the platform to finish the update" : toolError(error))}</p>`; return; }
+    list.innerHTML = items.map((x) => `<article class="pv-card" data-key="${escapeHtml(x.key)}"><header><div><strong>${escapeHtml(x.name)}</strong><small>${escapeHtml(x.package)} · ${escapeHtml(x.license)}</small></div></header>
+      <p>${x.installed ? `Installed, version ${escapeHtml(x.version)}.` : "Not installed."}</p>${x.command ? `<p><code class="mcp-target">${escapeHtml(x.command)}</code></p>` : ""}
+      <footer>${x.installed ? `<button class="text-button" data-remove type="button">Remove</button>` : `<button class="primary-button" data-install type="button">Install</button>`}</footer></article>`).join("");
+    list.querySelectorAll("[data-key]").forEach((card) => {
+      const key = card.dataset.key;
+      card.querySelector("[data-install]")?.addEventListener("click", async (event) => {
+        const b = event.currentTarget; b.disabled = true; b.textContent = "Installing…";
+        try { await apiRequest(`/api/v1/tools/${key}/install`, { method: "POST", body: {} }); showToast("Installed"); } catch (error) { showToast(toolError(error)); }
+        await draw();
+      });
+      card.querySelector("[data-remove]")?.addEventListener("click", async () => {
+        if (!window.confirm("Remove this tool?")) return;
+        try { await apiRequest(`/api/v1/tools/${key}`, { method: "DELETE" }); showToast("Removed"); } catch (error) { showToast(toolError(error)); }
+        await draw();
+      });
+    });
+  };
+  await draw();
 }
