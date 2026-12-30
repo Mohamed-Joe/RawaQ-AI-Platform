@@ -497,17 +497,6 @@ const basePresets = Object.freeze([
     freeTierStatus: "UNKNOWN",
   }),
   Object.freeze({
-    key: "flopmesh",
-    name: "FLOPMesh",
-    providerType: "OPENAI_COMPATIBLE",
-    baseUrl: "https://flopmesh.com/v1",
-    documentationUrl: "https://flopmesh.com/llms-full.txt",
-    category: "API Aggregators",
-    requiresApiKey: true,
-    pricingMode: "UNKNOWN",
-    freeTierStatus: "UNKNOWN",
-  }),
-  Object.freeze({
     key: "gonka-broker",
     name: "Gonka Broker",
     providerType: "OPENAI_COMPATIBLE",
