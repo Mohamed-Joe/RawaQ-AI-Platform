@@ -35,8 +35,20 @@ function setupLanguageMenu() {
   const button = document.querySelector("#lang-toggle"), pop = document.querySelector("#lang-pop");
   if (!button || !pop) return;
   const paint = () => { pop.innerHTML = LANGUAGES.map(([code, name, dir], i) => `<button type="button" role="menuitemradio" data-no-i18n data-lang="${code}" aria-checked="${code === currentLanguage()}"><span class="lang-name">${flag(FLAGS[i])}<span dir="${dir}">${name}</span></span><small>${code === currentLanguage() ? "✓" : ""}</small></button>`).join(""); };
-  paint();
-  pop.addEventListener("click", async (e) => { const b = e.target.closest("[data-lang]"); if (!b) return; await setLanguage(b.dataset.lang); paint(); set(false); });
+  // The button always shows the flag and code of the language in use.
+  const mark = () => {
+    const i = Math.max(0, LANGUAGES.findIndex(([c]) => c === currentLanguage())), [code, name] = LANGUAGES[i];
+    button.innerHTML = `${flag(FLAGS[i])}<span class="lang-code" data-no-i18n>${code.toUpperCase()}</span>`;
+    button.setAttribute("aria-label", name); button.setAttribute("title", name); button.dataset.lang = code;
+  };
+  paint(); mark();
+  document.addEventListener("rawaq-language", () => { paint(); mark(); });
+  pop.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-lang]"); if (!b) return;
+    await setLanguage(b.dataset.lang); paint(); mark(); set(false);
+    const name = LANGUAGES.find(([c]) => c === b.dataset.lang)?.[1] ?? b.dataset.lang;
+    import("./core.js").then((m) => m.showToast(`✓ ${name}`));
+  });
   const set = (open) => { pop.classList.toggle("hidden", !open); button.setAttribute("aria-expanded", String(open)); };
   button.addEventListener("click", (e) => { e.stopImmediatePropagation(); set(pop.classList.contains("hidden")); });
   document.addEventListener("click", (e) => { if (!e.target.closest?.(".lang-menu")) set(false); });

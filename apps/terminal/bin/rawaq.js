@@ -4,6 +4,7 @@ import * as remote from "../lib/remote.js";
 import { chat, chatKey, providersCheck } from "../lib/chat.js";
 import { banner, steps } from "../lib/ui.js";
 import { CliError, VERSION } from "../lib/core.js";
+import { T } from "../lib/i18n.js";
 
 const argv = process.argv.slice(2);
 // No command in a terminal opens the interactive session; chat options and -p work without typing "chat".
@@ -30,6 +31,8 @@ const table = {
   migrate: () => commands.migrate(),
   url: () => commands.urls("web"),
   "api-url": () => commands.urls("api"),
+  lang: () => commands.lang(args),
+  language: () => commands.lang(args),
   version: () => process.stdout.write(`${VERSION}\n`),
   "--version": () => process.stdout.write(`${VERSION}\n`),
   uninstall: () => commands.uninstall(args),
@@ -49,17 +52,17 @@ const table = {
   "chat-key": () => chatKey(args),
   "providers-check": () => providersCheck(),
   "catalog-json": () => remote.catalogJson(),
-  about: () => process.stdout.write(banner({ version: VERSION }) + steps("Get started", [["rawaq install", "set up this computer"], ["rawaq start", "open the web console"], ["rawaq", "chat in the terminal"], ["rawaq help", "all commands"]])),
-  help: () => process.stdout.write((process.stdout.isTTY ? banner({ version: VERSION, lines: ["Run rawaq in a terminal to chat with the free models", "Setup: rawaq install   ·   all commands below"] }) : "") + commands.HELP),
+  about: () => process.stdout.write(banner({ version: VERSION }) + steps("Get started", [["rawaq install", T("set up this computer")], ["rawaq start", T("open the web console")], ["rawaq", T("chat in the terminal")], ["rawaq help", T("all commands")]])),
+  help: () => process.stdout.write((process.stdout.isTTY ? banner({ version: VERSION, lines: [T("Run rawaq in a terminal to chat with the free models"), "Setup: rawaq install   ·   all commands below"] }) : "") + commands.HELP),
   "--help": () => process.stdout.write(commands.HELP),
   __supervise: () => commands.runSupervisor(),
   "__post-update": () => commands.postUpdate(args)
 };
 
 try {
-  if (!table[command]) throw new CliError(`Unknown command '${command}'. Run 'rawaq help'.`, 2);
+  if (!table[command]) throw new CliError(T("Unknown command '{0}'. Run 'rawaq help'.", command), 2);
   await table[command]();
 } catch (error) {
-  process.stderr.write(`${error instanceof CliError ? error.message : `Unexpected error: ${error.message}`}\n`);
+  process.stderr.write(`${error instanceof CliError ? error.message : T("Unexpected error: {0}", error.message)}\n`);
   process.exitCode = error.exitCode || 1;
 }

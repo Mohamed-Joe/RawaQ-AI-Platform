@@ -90,9 +90,13 @@ Installers will be on the [Releases](https://github.com/Mohamed-Joe/RawaQ-AI-Pla
 
 ### Languages
 
-The web console switches between 12 languages from the language menu in the header: English, 中文, हिन्दी, Español, Français, العربية, বাংলা, Português, Русский, اردو, Deutsch and 日本語. Arabic and Urdu switch the page to right-to-left. The choice is remembered in the browser.
+The web console, the desktop app and the terminal all switch between the same 12 languages: English, 中文, हिन्दी, Español, Français, العربية, বাংলা, Português, Русский, اردو, Deutsch and 日本語. Arabic and Urdu switch the layout to right-to-left. Each language shows its country flag, the language in use is marked, and a short confirmation appears when you switch.
 
-Each language is one JSON file in `apps/web/src/locales/<code>.json` of the form `{ "English text": "translation" }`, where `{0}`, `{1}` stand for values the page fills in. To fix or add a translation, edit the file. Text with no translation shows in English. Product and provider names stay as they are. The desktop app and the terminal are English only for now.
+- **Web console:** the language menu in the header. The choice is remembered in the browser.
+- **Desktop app:** Settings, General, Language. The choice is saved in the app settings.
+- **Terminal:** `rawaq lang` lists the languages and marks the current one, `rawaq lang <code>` (or `/lang <code>` in a chat) saves a new one. The order is: `RAWAQ_LANG`, the saved choice, the system locale, English.
+
+Each language is one JSON file of the form `{ "English text": "translation" }`, where `{0}`, `{1}` stand for values filled in at run time: `apps/web/src/locales/<code>.json`, `apps/desktop/src/locales/<code>.json` and `apps/terminal/lib/locales/<code>.json`. To fix or add a translation, edit the file. Text with no translation shows in English. Product and provider names, command names and flags, database and administration messages, and the text sent to models stay in English.
 
 ## <img src="docs/icons/plug.svg" width="24" alt=""> Providers
 

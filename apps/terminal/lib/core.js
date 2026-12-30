@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
+import { T } from "./i18n.js";
 
 export const PACKAGE_NAME = "rawaq-ai";
 export const APP_NAME = "RawaQ AI Platform";
@@ -115,7 +116,7 @@ export function newConfig(overrides = {}) {
 
 export async function requireConfig() {
   const config = await readConfig();
-  if (!config) throw new CliError("Not installed. Run 'rawaq install' first.", 2);
+  if (!config) throw new CliError(T("Not installed. Run 'rawaq install' first."), 2);
   return { ...DEFAULTS, ...config };
 }
 
@@ -132,12 +133,12 @@ export async function probe(url, timeoutMs = 1500) {
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export function requireNode() {
-  if (Number(process.versions.node.split(".")[0]) < 22) throw new CliError(`Node.js 22 or newer is required (found ${process.versions.node}).`, 2);
+  if (Number(process.versions.node.split(".")[0]) < 22) throw new CliError(T("Node.js 22 or newer is required (found {0}).", process.versions.node), 2);
 }
 
 export function requireBundledApp() {
   if (!existsSync(join(APP_DIR, "api.cjs")) || !existsSync(join(APP_DIR, "web", "server.mjs")) || !existsSync(SCHEMA_PATH)) {
-    throw new CliError("Application files are missing from this package. Reinstall with 'npm install -g rawaq-ai' (from a source checkout run 'pnpm cli:build').", 2);
+    throw new CliError(T("Application files are missing from this package. Reinstall with 'npm install -g rawaq-ai' (from a source checkout run 'pnpm cli:build')."), 2);
   }
 }
 

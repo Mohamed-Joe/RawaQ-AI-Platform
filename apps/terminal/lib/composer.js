@@ -3,8 +3,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataDir } from "./core.js";
 import { c, columns, fit, frameWidth, pad, visible } from "./ui.js";
+import { T } from "./i18n.js";
 
-const SHORTCUTS = ["Enter send", "Ctrl+J or \\ then Enter: new line", "/ commands", "Tab complete", "↑↓ earlier messages", "Ctrl+U clear", "Esc stop a reply", "Ctrl+C twice: leave"];
+const SHORTCUTS = [T("Enter send"), T("Ctrl+J or \\ then Enter: new line"), "/ commands", T("Tab complete"), T("↑↓ earlier messages"), T("Ctrl+U clear"), T("Esc stop a reply"), T("Ctrl+C twice: leave")];
 const MAX_INPUT_ROWS = 6, MENU_ROWS = 6, BIG_PASTE_CHARS = 1500, BIG_PASTE_LINES = 15;
 
 /** A large paste becomes a text file; the box shows one short tag and the full text is still sent with the message. */
@@ -52,19 +53,19 @@ export function compose({ history, hits, status }) {
       const boxed = (mark, body) => `${side} ${mark} ${pad(body, room)} ${side}`;
       const field = chars.length
         ? shown.map((row, i) => boxed(i + first ? " " : c.accent("›"), row))
-        : [boxed(c.accent("›"), c.dim("Ask RawaQ to do anything"))];
+        : [boxed(c.accent("›"), c.dim(T("Ask RawaQ to do anything")))];
       const found = hits(text());
       sel = Math.min(sel, Math.max(found.length - 1, 0));
       const top = Math.max(0, sel - MENU_ROWS + 1);
       const name = Math.max(...found.map(([n]) => n.length), 0) + 2;
-      const hint = armed ? "Press Ctrl+C again to leave" : "? shortcuts · / commands";
+      const hint = armed ? T("Press Ctrl+C again to leave") : T("? shortcuts · / commands");
       const state = status();
       const footer = visible(hint) + visible(state) + 4 <= width
         ? [c.dim(`  ${pad(hint, width - visible(state) - 4)}  ${state}`)]
         : [c.dim(fit(`  ${hint}`, width)), c.dim(fit(`  ${state}`, width))];
       const under = found.length
         ? [...found.slice(top, top + MENU_ROWS).map(([n, d], i) => { const chosen = top + i === sel; const line = fit(`${n.padEnd(name)}${d}`, width - 3); return chosen ? `${c.accent("❯")} ${c.bold(c.accent(line))}` : `  ${line.slice(0, name)}${c.dim(line.slice(name))}`; }),
-          c.dim(fit(`  ${sel + 1}/${found.length} · ↑↓ choose · Tab complete · Enter run · Esc close`, width))]
+          c.dim(fit("  " + T("{0}/{1} · ↑↓ choose · Tab complete · Enter run · Esc close", sel + 1, found.length), width))]
         : [...(help ? SHORTCUTS.map((s) => c.dim(`  ${fit(s, width - 3)}`)) : []), ...footer];
       const block = [c.accent(`╭${"─".repeat(inner)}╮`), ...field, c.accent(`╰${"─".repeat(inner)}╯`), ...under];
       erase();
@@ -86,7 +87,7 @@ export function compose({ history, hits, status }) {
         pasting = false;
         const body = chars.slice(pasteFrom, cursor).join(""), lines = body.split("\n").length;
         if (body.length >= BIG_PASTE_CHARS || lines >= BIG_PASTE_LINES) {
-          const tag = `[Pasted text #${pastes.size + 1} · ${lines} lines]`;
+          const tag = T("[Pasted text #{0} · {1} lines]", pastes.size + 1, lines);
           pastes.set(tag, body); chars.splice(pasteFrom, cursor - pasteFrom, ...tag); cursor = pasteFrom + [...tag].length;
         }
         draw(); return;

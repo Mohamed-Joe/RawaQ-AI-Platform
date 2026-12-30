@@ -1,3 +1,4 @@
+import { T } from "./i18n.js";
 // Terminal look and feel: the RawaQ AI Platform mark, colours, a spinner and a small streaming Markdown renderer.
 // Colours are disabled automatically for pipes, NO_COLOR and dumb terminals.
 const STOPS = [[255, 255, 255], [200, 240, 225], [95, 227, 176], [108, 196, 240], [184, 168, 255], [242, 166, 224]]; // the logo gradient
@@ -114,9 +115,9 @@ export const notice = (text, kind = "info") => {
 // The welcome screen: identity and session on the left, how to start on the right (stacked when narrow).
 export function banner({ version, lines = [], tips = [] }) {
   const width = frameWidth(), inner = width - 4;
-  const title = `RawaQ AI Platform v${version}`;
+  const title = T("RawaQ AI Platform v{0}", version);
   const mark = columns() >= 60 ? drawMark() : [];
-  const identity = [c.bold(gradient("RawaQ AI Platform")), c.dim("Free models · on your computer"), "", ...lines];
+  const identity = [c.bold(gradient(T("RawaQ AI Platform"))), c.dim(T("Free models · on your computer")), "", ...lines];
   const height = Math.max(mark.length, identity.length), top = Math.max(Math.floor((height - identity.length) / 2), 0);
   const left = Array.from({ length: height }, (_, i) => `${mark.length ? `${mark[i] ?? " ".repeat(SIZE)}   ` : ""}${identity[i - top] ?? ""}`);
   const leftWidth = Math.max(...left.map(visible));
@@ -136,7 +137,7 @@ export function spinner(label) {
   if (!color()) return { stop() {} };
   const frames = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
   let i = 0; const started = Date.now();
-  const timer = setInterval(() => process.stdout.write(`\r\x1b[2K${fit(`${c.accent(frames[i++ % frames.length])} ${c.bold(`${label}…`)} ${c.dim(`(${Math.round((Date.now() - started) / 1000)}s · esc to interrupt)`)}`, columns() - 1)}`), 120);
+  const timer = setInterval(() => process.stdout.write(`\r\x1b[2K${fit(`${c.accent(frames[i++ % frames.length])} ${c.bold(`${label}…`)} ${c.dim(T("({0}s · esc to interrupt)", Math.round((Date.now() - started) / 1000)))}`, columns() - 1)}`), 120);
   return { stop() { clearInterval(timer); process.stdout.write("\r\x1b[2K"); } };
 }
 
@@ -199,5 +200,5 @@ export function steps(title, rows) {
   const body = rows.map(([cmd, text]) => [`${cmd.padEnd(wide)}   ${text}`, `${c.accent(cmd.padEnd(wide))}   ${c.dim(text)}`]);
   const width = Math.max(title.length, ...body.map(([plain]) => plain.length)) + 4;
   const row = (plain, shown) => `  │  ${shown}${" ".repeat(width - plain.length - 2)}│`;
-  return [`  ╭${"─".repeat(width)}╮`, row(title, c.bold(title)), row("", ""), ...body.map(([p, s]) => row(p, s)), `  ╰${"─".repeat(width)}╯`, `  ${gradient("© 2027 RawaQ AI Platform by Mr. Joe")}`, ""].join("\n") + "\n";
+  return [`  ╭${"─".repeat(width)}╮`, row(title, c.bold(title)), row("", ""), ...body.map(([p, s]) => row(p, s)), `  ╰${"─".repeat(width)}╯`, `  ${gradient(T("© 2027 RawaQ AI Platform by Mr. Joe"))}`, ""].join("\n") + "\n";
 }

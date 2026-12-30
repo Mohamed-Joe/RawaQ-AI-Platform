@@ -2,13 +2,14 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { folder } from "./userdir.js";
+import { T } from "./i18n.js";
 
 const REASONS = {
-  PAID_MODELS_DISABLED: "Paid models are off. Turn them on in the console, under Paid providers.",
-  PAID_SPENDING_NOT_AUTHORIZED: "Spending is not authorized yet (console, Paid providers).",
-  PAID_LIMIT_REQUIRED: "Set a monthly limit first (console, Paid providers).",
-  PAID_LIMIT_EXCEEDED: "This run would pass your monthly limit.",
-  MEDIA_MODEL_NOT_FOUND: "No model for this is set up. Add one in the console, under Paid providers.",
+  PAID_MODELS_DISABLED: T("Paid models are off. Turn them on in the console, under Paid providers."),
+  PAID_SPENDING_NOT_AUTHORIZED: T("Spending is not authorized yet (console, Paid providers)."),
+  PAID_LIMIT_REQUIRED: T("Set a monthly limit first (console, Paid providers)."),
+  PAID_LIMIT_EXCEEDED: T("This run would pass your monthly limit."),
+  MEDIA_MODEL_NOT_FOUND: T("No model for this is set up. Add one in the console, under Paid providers."),
 };
 
 /** Returns where the results are: links from the provider, or files saved in your downloads folder. */
@@ -19,7 +20,7 @@ export async function generateMedia(state, kind, prompt) {
     body: JSON.stringify({ kind, prompt }),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(REASONS[body.error?.message] ?? `The ${kind} could not be made (${body.error?.message ?? res.status}).`);
+  if (!res.ok) throw new Error(REASONS[body.error?.message] ?? T("The {0} could not be made ({1}).", kind, body.error?.message ?? res.status));
   const outputs = [];
   for (const [index, output] of body.outputs.entries()) {
     const inline = /^data:image\/png;base64,(.+)$/.exec(output);

@@ -42,7 +42,7 @@
     "coding-agents"
   ],
   "scripts": {
-    "check": "node --check bin/rawaq.js && node --check lib/core.js && node --check lib/db.js && node --check lib/supervisor.js && node --check lib/commands.js && node --check lib/remote.js && node --check lib/chat.js && node --check lib/ui.js && node --check lib/tools.js && node --check lib/embedded-db.js && node --check lib/migrate.js",
+    "check": "node --check bin/rawaq.js && node --check lib/core.js && node --check lib/db.js && node --check lib/supervisor.js && node --check lib/commands.js && node --check lib/remote.js && node --check lib/chat.js && node --check lib/ui.js && node --check lib/tools.js && node --check lib/embedded-db.js && node --check lib/migrate.js && node --check lib/i18n.js",
     "build": "node scripts/build-app.mjs",
     "prepack": "node scripts/build-app.mjs",
     "postinstall": "node bin/rawaq.js about || true"

@@ -12,6 +12,7 @@ import { assertSafeApplicationRole, clientGenerated, createBackup, generateClien
 import { runSupervisor, startSupervisor, stopSupervisor, supervisorStatus } from "./supervisor.js";
 import { banner, steps, c } from "./ui.js";
 import { backupEmbedded, rootClusterHome, provisionEmbedded, restoreEmbedded, startEmbedded, stopEmbedded } from "./embedded-db.js";
+import { T, translateHelp, LANGUAGES, currentLanguage, setLanguage, languageInfo } from "./i18n.js";
 
 const out = (text = "") => process.stdout.write(`${text}\n`);
 
@@ -40,12 +41,12 @@ async function prompt(question) {
 async function confirmAction(description, f) {
   if (f.yes === true) return;
   if (!process.stdin.isTTY) throw new CliError(`${description}\nThis needs your approval. Re-run with --yes to approve (non-interactive session).`, 2);
-  if ((await prompt(`${description}\nType "yes" to approve: `)).toLowerCase() !== "yes") throw new CliError("Cancelled. Nothing was changed.", 2);
+  if ((await prompt(`${description}\nType "yes" to approve: `)).toLowerCase() !== "yes") throw new CliError(T("Cancelled. Nothing was changed."), 2);
 }
 
 function validPort(value, name) {
   const port = Number(value);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new CliError(`${name} must be an integer between 1024 and 65535.`, 2);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new CliError(T("{0} must be an integer between 1024 and 65535.", name), 2);
   return String(port);
 }
 
@@ -61,7 +62,7 @@ export async function install(args) {
   const { flags: f } = flags(args);
   requireNode();
   requireBundledApp();
-  if (!npmCapture(["--version"]).stdout) throw new CliError("npm was not found on PATH.", 2);
+  if (!npmCapture(["--version"]).stdout) throw new CliError(T("npm was not found on PATH."), 2);
   await ensureDirs();
   const existing = await readConfig();
   const overrides = { ...(existing || {}) };
@@ -74,19 +75,19 @@ export async function install(args) {
   const embedded = !adminUrl && !f["database-url"] && !process.env.RAWAQ_DATABASE_URL && (config.DB_MODE === "embedded" || !appUrl);
   if (!embedded) delete config.DB_MODE;
 
-  if (!clientGenerated()) { out("Generating the database client..."); generateClient(); }
-  if (embedded) { out("Setting up the local database..."); appUrl = await provisionEmbedded(config); config.DB_MODE = "embedded"; }
-  else if (adminUrl) { out("Creating restricted application role..."); appUrl = await provisionApplicationRole(adminUrl, config.DATABASE_URL); }
+  if (!clientGenerated()) { out(T("Generating the database client...")); generateClient(); }
+  if (embedded) { out(T("Setting up the local database...")); appUrl = await provisionEmbedded(config); config.DB_MODE = "embedded"; }
+  else if (adminUrl) { out(T("Creating restricted application role...")); appUrl = await provisionApplicationRole(adminUrl, config.DATABASE_URL); }
   assertSafeApplicationRole(appUrl);
   config.DATABASE_URL = appUrl;
-  out("Applying database migrations...");
+  out(T("Applying database migrations..."));
   await migrateDeploy(appUrl);
   await writeConfig(config);
   out("");
   process.stdout.write(banner({ version: VERSION, lines: ["installed"] }));
-  process.stdout.write(steps("Installed. Next steps", [["rawaq start", "create the local administrator and open the console"], ["rawaq", "chat in the terminal"], ["rawaq help", "all commands"]]));
-  out(c.dim(`Configuration: ${paths().config} (private, includes secrets)`));
-  out(c.dim(`Database: ${redact(appUrl)}`));
+  process.stdout.write(steps(T("Installed. Next steps"), [["rawaq start", T("create the local administrator and open the console")], ["rawaq", T("chat in the terminal")], ["rawaq help", T("all commands")]]));
+  out(c.dim(T("Configuration: {0} (private, includes secrets)", paths().config)));
+  out(c.dim(T("Database: {0}", redact(appUrl))));
 }
 
 // ---- Local sign-in: the administrator is created on this machine; its password is never shown or stored. ----
@@ -95,7 +96,7 @@ async function waitForApi(config, seconds = 40) {
     if (await probe(`${apiUrl(config)}/health`)) return;
     await new Promise((resolveWait) => setTimeout(resolveWait, 500));
   }
-  throw new CliError("The API did not become healthy in time. Check 'rawaq logs api'.", 3);
+  throw new CliError(T("The API did not become healthy in time. Check 'rawaq logs api'."), 3);
 }
 
 async function localApi(config, path, { method = "POST", body, headers = {} } = {}) {
@@ -106,7 +107,7 @@ async function localApi(config, path, { method = "POST", body, headers = {} } = 
     signal: AbortSignal.timeout(15_000)
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new CliError(`The platform refused the request (${response.status} ${data.code || ""}).`.trim(), 3);
+  if (!response.ok) throw new CliError(T("The platform refused the request ({0} {1}).", response.status, data.code || "").trim(), 3);
   return data;
 }
 
@@ -116,9 +117,9 @@ async function ensureLocalOwner(config) {
     try { const saved = JSON.parse(await readFile(file, "utf8")); if (saved.tenantId) return saved; } catch { /* recreate below */ }
   }
   const status = await localApi(config, "/api/v1/auth/bootstrap/status", { method: "GET" });
-  if (!status.available) throw new CliError("This platform already has an administrator that was not created by this command line. Sign in with that account's credentials.", 3);
+  if (!status.available) throw new CliError(T("This platform already has an administrator that was not created by this command line. Sign in with that account's credentials."), 3);
   // The generated password is dropped on purpose: sign-in happens through single-use local tickets.
-  const created = await localApi(config, "/api/v1/auth/bootstrap", { body: { bootstrapToken: config.BOOTSTRAP_TOKEN, tenantName: "Local platform", tenantSlug: "local-platform", localOwner: true } });
+  const created = await localApi(config, "/api/v1/auth/bootstrap", { body: { bootstrapToken: config.BOOTSTRAP_TOKEN, tenantName: T("Local platform"), tenantSlug: "local-platform", localOwner: true } });
   const owner = { tenantId: created.tenant.id, username: created.user.username };
   await writeFile(file, JSON.stringify(owner), { mode: 0o600 });
   return owner;
@@ -139,7 +140,7 @@ function openInBrowser(url) {
 
 function readHidden(prompt) {
   return new Promise((resolveRead, rejectRead) => {
-    if (!process.stdin.isTTY) { rejectRead(new CliError("This command needs an interactive terminal.", 2)); return; }
+    if (!process.stdin.isTTY) { rejectRead(new CliError(T("This command needs an interactive terminal."), 2)); return; }
     process.stdout.write(prompt);
     let value = "";
     process.stdin.setRawMode(true); process.stdin.resume(); process.stdin.setEncoding("utf8");
@@ -158,19 +159,19 @@ function readHidden(prompt) {
 
 export async function passwd() {
   const config = await requireConfig();
-  if (!config.LOCAL_ADMIN_TOKEN || config.LOCAL_ADMIN_TOKEN.length < 32) throw new CliError("Run 'rawaq open' once, then 'rawaq restart', and try again.", 3);
+  if (!config.LOCAL_ADMIN_TOKEN || config.LOCAL_ADMIN_TOKEN.length < 32) throw new CliError(T("Run 'rawaq open' once, then 'rawaq restart', and try again."), 3);
   const { running } = await supervisorStatus();
-  if (!running) throw new CliError("The platform is not running. Run 'rawaq start' first.", 3);
+  if (!running) throw new CliError(T("The platform is not running. Run 'rawaq start' first."), 3);
   await waitForApi(config);
   const owner = await ensureLocalOwner(config);
   const first = await readHidden("New administrator password (min 12 characters): ");
-  if (first.length < 12) throw new CliError("The password must be at least 12 characters.", 2);
+  if (first.length < 12) throw new CliError(T("The password must be at least 12 characters."), 2);
   const second = await readHidden("Repeat the password: ");
-  if (first !== second) throw new CliError("The passwords do not match. Nothing was changed.", 2);
+  if (first !== second) throw new CliError(T("The passwords do not match. Nothing was changed."), 2);
   const result = await localApi(config, "/api/v1/local/password", { body: { tenantId: owner.tenantId, password: first }, headers: { "x-local-admin-token": config.LOCAL_ADMIN_TOKEN } });
-  out("Administrator password updated.");
-  out(`Platform ID: ${owner.tenantId}`);
-  out(`Username: ${result.username}`);
+  out(T("Administrator password updated."));
+  out(T("Platform ID: {0}", owner.tenantId));
+  out(T("Username: {0}", result.username));
 }
 
 export async function openConsole(args = []) {
@@ -178,10 +179,10 @@ export async function openConsole(args = []) {
   if (!config.LOCAL_ADMIN_TOKEN || config.LOCAL_ADMIN_TOKEN.length < 32) {
     config.LOCAL_ADMIN_TOKEN = newConfig({}).LOCAL_ADMIN_TOKEN;
     await writeConfig(config);
-    throw new CliError("A local sign-in key was added to the configuration. Run 'rawaq restart', then 'rawaq open'.", 3);
+    throw new CliError(T("A local sign-in key was added to the configuration. Run 'rawaq restart', then 'rawaq open'."), 3);
   }
   const { running } = await supervisorStatus();
-  if (!running) throw new CliError("The platform is not running. Run 'rawaq start' first.", 3);
+  if (!running) throw new CliError(T("The platform is not running. Run 'rawaq start' first."), 3);
   await waitForApi(config);
   const owner = await ensureLocalOwner(config);
   const ticket = await localApi(config, "/api/v1/local/ticket", { body: { tenantId: owner.tenantId }, headers: { "x-local-admin-token": config.LOCAL_ADMIN_TOKEN } });
@@ -189,21 +190,21 @@ export async function openConsole(args = []) {
   const where = /^\/[a-z-]{1,40}$/.test(pathArg) ? pathArg : "/";
   const url = `${webUrl(config)}${where}#ticket=${encodeURIComponent(ticket.ticket)}&user=${encodeURIComponent(ticket.username)}`;
   if (args.includes("--no-open") || !openInBrowser(url)) {
-    out(`Console: ${webUrl(config)}`);
-    out("No browser was opened. Run 'rawaq open' on a machine with a graphical session to sign in.");
+    out(T("Console: {0}", webUrl(config)));
+    out(T("No browser was opened. Run 'rawaq open' on a machine with a graphical session to sign in."));
   } else {
-    out(`Opened ${webUrl(config)} in your browser. The sign-in link works once and expires in one minute; run 'rawaq open' for a new one.`);
+    out(T("Opened {0} in your browser. The sign-in link works once and expires in one minute; run 'rawaq open' for a new one.", webUrl(config)));
   }
 }
 
 // Refuse to start over another program: its answers must never be mistaken for ours, nor receive the local sign-in key.
 async function assertPortsFree(config) {
-  for (const [name, host, port] of [["API", config.API_HOST, config.API_PORT], ["Web", config.WEB_HOST, config.WEB_PORT]]) {
+  for (const [name, host, port] of [["API", config.API_HOST, config.API_PORT], [T("Web"), config.WEB_HOST, config.WEB_PORT]]) {
     const free = await new Promise((done) => {
       const server = createServer().once("error", () => done(false));
       server.listen(Number(port), host || "127.0.0.1", () => server.close(() => done(true)));
     });
-    if (!free) throw new CliError(`${name} port ${port} is already used by another program. Close it, or choose another: rawaq install --${name.toLowerCase()}-port <number>`, 3);
+    if (!free) throw new CliError(T("{0} port {1} is already used by another program. Close it, or choose another: rawaq install --{2}-port <number>", name, port, name.toLowerCase()), 3);
   }
 }
 
@@ -219,19 +220,19 @@ export async function start(args = []) {
   await migrateDeploy(config.DATABASE_URL);
   if (!(await supervisorStatus()).running) await assertPortsFree(config);
   const result = await startSupervisor();
-  out(result.alreadyRunning ? "Already running." : "Started.");
-  out(`Web: ${webUrl(config)}`);
-  out(`API: ${apiUrl(config)}`);
+  out(result.alreadyRunning ? T("Already running.") : T("Started."));
+  out(T("Web: {0}", webUrl(config)));
+  out(T("API: {0}", apiUrl(config)));
   await waitForApi(config);
   const owner = await ensureLocalOwner(config);
-  out(`Administrator account ready: ${owner.username}  (run 'rawaq account' for sign-in options)`);
+  out(T("Administrator account ready: {0}  (run 'rawaq account' for sign-in options)", owner.username));
   if (!args.includes("--no-open")) await openConsole(args);
 }
 
 export async function stop() {
   const stopped = await stopSupervisor();
   const database = (await readConfig())?.DB_MODE === "embedded" && await stopEmbedded();
-  out(stopped || database ? "Stopped. Database data is untouched." : "Not running.");
+  out(stopped || database ? T("Stopped. Database data is untouched.") : T("Not running."));
 }
 
 export async function restart() {
@@ -244,9 +245,9 @@ export async function status() {
   const { running, state } = await supervisorStatus();
   const [api, web] = await Promise.all([probe(`${apiUrl(config)}/health`), probe(`${webUrl(config)}/health`)]);
   out(`${APP_NAME} ${VERSION}`);
-  out(`Supervisor: ${running ? `running (pid ${state.pid}, since ${new Date(state.startedAt).toISOString()})` : "stopped"}`);
-  out(`API: ${api ? "healthy" : "down"}  ${apiUrl(config)}`);
-  out(`Web: ${web ? "healthy" : "down"}  ${webUrl(config)}`);
+  out(T("Supervisor: {0}", running ? T("running (pid {0}, since {1})", state.pid, new Date(state.startedAt).toISOString()) : T("stopped")));
+  out(`${T("API: {0}", api ? T("healthy") : T("down"))}  ${apiUrl(config)}`);
+  out(`${T("Web: {0}", web ? T("healthy") : T("down"))}  ${webUrl(config)}`);
   if (!(running && api && web)) process.exitCode = 3;
 }
 
@@ -255,7 +256,7 @@ export async function logs(args) {
   const name = rest[0] || "api";
   if (!["api", "web"].includes(name)) throw new CliError("Usage: rawaq logs [api|web] [--lines N] [--follow]", 2);
   const file = join(paths().logs, `${name}.log`);
-  if (!existsSync(file)) throw new CliError(`No log yet: ${file}`, 2);
+  if (!existsSync(file)) throw new CliError(T("No log yet: {0}", file), 2);
   const show = async () => (await readFile(file, "utf8")).split("\n").slice(-Number(f.lines || 100)).join("\n");
   out(await show());
   if (f.follow) {
@@ -278,9 +279,9 @@ export async function config(args) {
     return;
   }
   if (action === "get") {
-    if (!key || !(key in current)) throw new CliError("Unknown key.", 2);
+    if (!key || !(key in current)) throw new CliError(T("Unknown key."), 2);
     if (SECRET_KEYS.includes(key) && key !== "BOOTSTRAP_TOKEN" && !f.reveal) return out(key.endsWith("_URL") ? redact(current[key]) : "****");
-    if (SECRET_KEYS.includes(key) && !f.reveal) throw new CliError(`${key} is secret; add --reveal to print it.`, 2);
+    if (SECRET_KEYS.includes(key) && !f.reveal) throw new CliError(T("{0} is secret; add --reveal to print it.", key), 2);
     return out(current[key]);
   }
   if (action === "set") {
@@ -290,7 +291,7 @@ export async function config(args) {
     if (["API_HOST", "API_PORT"].includes(key) && current.API_BASE_URL === before.api) current.API_BASE_URL = apiUrl(current);
     if (["WEB_HOST", "WEB_PORT"].includes(key) && current.WEB_ORIGIN === before.web) current.WEB_ORIGIN = webUrl(current);
     await writeConfig(current);
-    return out(`${key} updated. Run 'rawaq restart' to apply.`);
+    return out(T("{0} updated. Run 'rawaq restart' to apply.", key));
   }
   throw new CliError("Usage: rawaq config [show|get KEY|set KEY VALUE|path]", 2);
 }
@@ -298,26 +299,26 @@ export async function config(args) {
 export async function doctor() {
   const checks = [];
   const add = (ok, name, detail = "") => checks.push({ ok, name, detail });
-  add(Number(process.versions.node.split(".")[0]) >= 22, "Node.js >= 22", process.versions.node);
+  add(Number(process.versions.node.split(".")[0]) >= 22, T("Node.js >= 22"), process.versions.node);
   const npmVersion = npmCapture(["--version"]);
-  add(npmVersion.status === 0, "npm available", (npmVersion.stdout || "").trim());
-  add(existsSync(join(APP_DIR, "api.cjs")), "Application files bundled");
-  add(clientGenerated(), "Database client generated");
-  add(toolExists("pg_dump") && toolExists("pg_restore"), "PostgreSQL client tools (backup/restore)", "optional but required for update and backup");
+  add(npmVersion.status === 0, T("npm available"), (npmVersion.stdout || "").trim());
+  add(existsSync(join(APP_DIR, "api.cjs")), T("Application files bundled"));
+  add(clientGenerated(), T("Database client generated"));
+  add(toolExists("pg_dump") && toolExists("pg_restore"), T("PostgreSQL client tools (backup/restore)"), T("optional but required for update and backup"));
   const config = await readConfig();
-  add(Boolean(config), "Installed (configuration present)", paths().config);
+  add(Boolean(config), T("Installed (configuration present)"), paths().config);
   if (config) {
     const role = inspectRole(config.DATABASE_URL || "");
-    add(role.ok, "Database reachable", role.ok ? "" : role.error);
-    if (role.ok) add(!(role.rolsuper || role.rolbypassrls), "Application role is restricted (RLS enforced)");
-    add(Boolean(config.BACKUP_DATABASE_URL), "BACKUP_DATABASE_URL configured", "required for 'update' and 'backup'");
+    add(role.ok, T("Database reachable"), role.ok ? "" : role.error);
+    if (role.ok) add(!(role.rolsuper || role.rolbypassrls), T("Application role is restricted (RLS enforced)"));
+    add(Boolean(config.BACKUP_DATABASE_URL), T("BACKUP_DATABASE_URL configured"), T("required for 'update' and 'backup'"));
     const { running } = await supervisorStatus();
-    add(true, "Services", running ? "running" : "stopped");
+    add(true, T("Services"), running ? T("running") : T("stopped"));
   }
   const latest = npmCapture(["view", PACKAGE_NAME, "version"]);
-  if (latest.status === 0) add(!semverGreater(latest.stdout.trim(), VERSION), "Up to date", `installed ${VERSION}, latest ${latest.stdout.trim()}`);
+  if (latest.status === 0) add(!semverGreater(latest.stdout.trim(), VERSION), T("Up to date"), T("installed {0}, latest {1}", VERSION, latest.stdout.trim()));
   for (const check of checks) out(`[${check.ok ? "OK" : "FAIL"}] ${check.name}${check.detail ? ` - ${check.detail}` : ""}`);
-  if (checks.some((c) => !c.ok && !c.name.startsWith("Up to date") && !c.name.startsWith("PostgreSQL client") && !c.name.startsWith("BACKUP"))) process.exitCode = 1;
+  if (checks.some((c) => !c.ok && !c.name.startsWith(T("Up to date")) && !c.name.startsWith(T("PostgreSQL client tools (backup/restore)")) && !c.name.includes("BACKUP_DATABASE_URL"))) process.exitCode = 1;
 }
 
 export async function backup(args) {
@@ -325,33 +326,33 @@ export async function backup(args) {
     const running = (await supervisorStatus()).running;
     if (running) await stopSupervisor();
     const { destination, wasRunning } = await backupEmbedded(VERSION);
-    out(`Backup created: ${destination} (contains secrets, keep private)`);
+    out(T("Backup created: {0} (contains secrets, keep private)", destination));
     if (running) await start(["--no-open"]); else if (wasRunning) await startEmbedded(await requireConfig());
     return;
   }
   const { rest } = flags(args);
   const config = await requireConfig();
-  if (!config.BACKUP_DATABASE_URL) throw new CliError("Set BACKUP_DATABASE_URL to a backup role with BYPASSRLS first: rawaq config set BACKUP_DATABASE_URL <url>", 2);
+  if (!config.BACKUP_DATABASE_URL) throw new CliError(T("Set BACKUP_DATABASE_URL to a backup role with BYPASSRLS first: rawaq config set BACKUP_DATABASE_URL <url>"), 2);
   const file = await createBackup(config.BACKUP_DATABASE_URL);
-  out(`Backup created: ${rest[0] ? `${file} (ignore custom path: backups are kept in the data directory)` : file}`);
+  out(T("Backup created: {0}", rest[0] ? T("{0} (ignore custom path: backups are kept in the data directory)", file) : file));
 }
 
 export async function restore(args) {
   const { flags: f, rest } = flags(args);
   if (!rest[0]) throw new CliError("Usage: rawaq restore <backup> --yes  (external PostgreSQL restores into the EMPTY database in RESTORE_DATABASE_URL)", 2);
   if ((await requireConfig()).DB_MODE === "embedded") {
-    await confirmAction(`Restore ${rest[0]}: stops the services and replaces the local database (the current one is kept aside).`, f);
+    await confirmAction(T("Restore {0}: stops the services and replaces the local database (the current one is kept aside).", rest[0]), f);
     await stopSupervisor();
     const aside = await restoreEmbedded(rest[0]);
-    out(`Restore succeeded.${aside ? ` Previous database kept in ${aside}` : ""} Run 'rawaq start'.`);
+    out(T("Restore succeeded.{0} Run 'rawaq start'.", aside ? ` Previous database kept in ${aside}` : ""));
     return;
   }
-  if ((await supervisorStatus()).running) throw new CliError("Stop services first: rawaq stop", 2);
+  if ((await supervisorStatus()).running) throw new CliError(T("Stop services first: rawaq stop"), 2);
   const target = process.env.RESTORE_DATABASE_URL;
-  if (!target) throw new CliError("Set RESTORE_DATABASE_URL to a BYPASSRLS/admin URL of a new, empty database.", 2);
-  if (!f.yes) throw new CliError("Add --yes to confirm the restore target is a new, empty database.", 2);
+  if (!target) throw new CliError(T("Set RESTORE_DATABASE_URL to a BYPASSRLS/admin URL of a new, empty database."), 2);
+  if (!f.yes) throw new CliError(T("Add --yes to confirm the restore target is a new, empty database."), 2);
   restoreBackup(target, rest[0]);
-  out("Restore succeeded. Point DATABASE_URL at the restored database (rawaq config set DATABASE_URL ...) and run 'rawaq doctor'.");
+  out(T("Restore succeeded. Point DATABASE_URL at the restored database (rawaq config set DATABASE_URL ...) and run 'rawaq doctor'."));
 }
 
 export async function migrate() {
@@ -373,25 +374,25 @@ export async function update(args) {
   const { flags: f } = flags(args);
   const config = await requireConfig();
   const latestResult = npmCapture(["view", PACKAGE_NAME, "version"]);
-  if (latestResult.status !== 0) throw new CliError("Could not read the latest version from the npm registry.", 2);
+  if (latestResult.status !== 0) throw new CliError(T("Could not read the latest version from the npm registry."), 2);
   const latest = latestResult.stdout.trim();
-  out(`Installed ${VERSION}; latest ${latest}.`);
-  if (!semverGreater(latest, VERSION)) return out("Already up to date.");
-  if (f.check) { process.exitCode = 10; return out("Update available."); }
-  await confirmAction(`Update ${VERSION} -> ${latest}: stops the services, runs 'npm install --global ${PACKAGE_NAME}@${latest}', applies database migrations${f["no-backup"] ? " WITHOUT a backup" : " after a verified backup"}.`, f);
+  out(T("Installed {0}; latest {1}.", VERSION, latest));
+  if (!semverGreater(latest, VERSION)) return out(T("Already up to date."));
+  if (f.check) { process.exitCode = 10; return out(T("Update available.")); }
+  await confirmAction(T("Update {0} -> {1}: stops the services, runs 'npm install --global {2}@{3}', applies database migrations{4}.", VERSION, latest, PACKAGE_NAME, latest, f["no-backup"] ? " WITHOUT a backup" : " after a verified backup"), f);
 
   let backupFile = null;
   if (!f["no-backup"]) {
-    if (!config.BACKUP_DATABASE_URL) throw new CliError("Refusing to update without a backup. Configure BACKUP_DATABASE_URL, or pass --no-backup to accept the risk.", 2);
-    out("Creating pre-update backup...");
+    if (!config.BACKUP_DATABASE_URL) throw new CliError(T("Refusing to update without a backup. Configure BACKUP_DATABASE_URL, or pass --no-backup to accept the risk."), 2);
+    out(T("Creating pre-update backup..."));
     backupFile = await createBackup(config.BACKUP_DATABASE_URL, VERSION);
-    out(`Backup: ${backupFile}`);
+    out(T("Backup: {0}", backupFile));
   }
   const wasRunning = (await supervisorStatus()).running;
   if (wasRunning) await stopSupervisor();
   await writeFile(paths().rollback, JSON.stringify({ from: VERSION, to: latest, backup: backupFile, at: new Date().toISOString() }));
 
-  out(`Installing ${PACKAGE_NAME}@${latest}...`);
+  out(T("Installing {0}@{1}...", PACKAGE_NAME, latest));
   let ok = installVersion(latest);
   let migrated = false;
   if (ok) {
@@ -399,15 +400,15 @@ export async function update(args) {
     ok = post.status === 0;
     migrated = post.status === 3; // migrated, but services did not become healthy
   }
-  if (ok) return out(`Updated to ${latest}. Configuration, provider keys and project data were preserved.`);
+  if (ok) return out(T("Updated to {0}. Configuration, provider keys and project data were preserved.", latest));
 
-  out("Update failed. Rolling back the application files...");
+  out(T("Update failed. Rolling back the application files..."));
   const restored = installVersion(VERSION);
   if (restored && wasRunning) spawnSync(process.execPath, [globalCli(), "start"], { stdio: "inherit", windowsHide: true });
-  out(restored ? `Application files restored to ${VERSION}.` : `Automatic rollback FAILED. Run: npm install --global ${PACKAGE_NAME}@${VERSION}`);
-  if (migrated || !backupFile) out("Database migrations may already be applied. If the old version misbehaves, restore the pre-update backup into a new empty database (rawaq restore).");
-  if (backupFile) out(`Pre-update backup: ${backupFile}`);
-  throw new CliError("Update failed.", 4);
+  out(restored ? T("Application files restored to {0}.", VERSION) : T("Automatic rollback FAILED. Run: npm install --global {0}@{1}", PACKAGE_NAME, VERSION));
+  if (migrated || !backupFile) out(T("Database migrations may already be applied. If the old version misbehaves, restore the pre-update backup into a new empty database (rawaq restore)."));
+  if (backupFile) out(T("Pre-update backup: {0}", backupFile));
+  throw new CliError(T("Update failed."), 4);
 }
 
 export async function postUpdate(args) {
@@ -423,20 +424,20 @@ export async function postUpdate(args) {
 export async function rollback(args = []) {
   const { flags: f } = flags(args);
   let info;
-  try { info = JSON.parse(await readFile(paths().rollback, "utf8")); } catch { throw new CliError("No recorded update to roll back.", 2); }
-  if (info.from === VERSION) throw new CliError(`Already on ${VERSION}.`, 2);
-  await confirmAction(`Roll back ${VERSION} -> ${info.from}: stops the services and reinstalls the older package. Database migrations are NOT reverted.`, f);
+  try { info = JSON.parse(await readFile(paths().rollback, "utf8")); } catch { throw new CliError(T("No recorded update to roll back."), 2); }
+  if (info.from === VERSION) throw new CliError(T("Already on {0}.", VERSION), 2);
+  await confirmAction(T("Roll back {0} -> {1}: stops the services and reinstalls the older package. Database migrations are NOT reverted.", VERSION, info.from), f);
   const wasRunning = (await supervisorStatus()).running;
   if (wasRunning) await stopSupervisor();
-  if (!installVersion(info.from)) throw new CliError(`Could not install ${info.from}.`, 4);
+  if (!installVersion(info.from)) throw new CliError(T("Could not install {0}.", info.from), 4);
   if (wasRunning) spawnSync(process.execPath, [globalCli(), "start"], { stdio: "inherit", windowsHide: true });
-  out(`Application files rolled back to ${info.from}. Database migrations from ${info.to} are not reverted.`);
-  if (info.backup) out(`Pre-update backup: ${info.backup}`);
+  out(T("Application files rolled back to {0}. Database migrations from {1} are not reverted.", info.from, info.to));
+  if (info.backup) out(T("Pre-update backup: {0}", info.backup));
 }
 
 export async function uninstall(args) {
   const { flags: f } = flags(args);
-  await confirmAction(`Uninstall: stops the services and removes the global npm package${f.purge ? ` AND deletes ALL local data in ${dataDir()}` : " (local data is kept)"}.`, f);
+  await confirmAction(T("Uninstall: stops the services and removes the global npm package{0}.", f.purge ? ` AND deletes ALL local data in ${dataDir()}` : " (local data is kept)"), f);
   await stopSupervisor();
   if ((await readConfig())?.DB_MODE === "embedded") await stopEmbedded();
   if (f.purge) {
@@ -445,9 +446,9 @@ export async function uninstall(args) {
     if (clusterHome) await rm(clusterHome, { recursive: true, force: true });
     await rm(dataDir(), { recursive: true, force: true });
     for (const name of ["config.env", "config.json"]) await rm(join(configDir(), name), { force: true }); // skills and other files of the user stay
-    out("Local data deleted, including the bundled database if one was used. External PostgreSQL databases were not touched.");
-  } else out(`Configuration, backups and logs kept in ${dataDir()} (use --purge to delete). The PostgreSQL database is never dropped.`);
-  out(`Removing the npm package...`);
+    out(T("Local data deleted, including the bundled database if one was used. External PostgreSQL databases were not touched."));
+  } else out(T("Configuration, backups and logs kept in {0} (use --purge to delete). The PostgreSQL database is never dropped.", dataDir()));
+  out(T("Removing the npm package..."));
   npm(["uninstall", "--global", PACKAGE_NAME]);
 }
 
@@ -462,7 +463,7 @@ export async function account() {
   let owner = null;
   try { owner = JSON.parse(await readFile(file, "utf8")); } catch { /* none yet */ }
   const { running } = await supervisorStatus();
-  out("Account");
+  out(T("Account"));
   if (!owner) {
     out("  No local administrator yet. It is created automatically the first time you run 'rawaq start'.");
     out("  You do not type a username or password to create it.");
@@ -470,16 +471,28 @@ export async function account() {
   }
   out(`  Username:    ${owner.username}`);
   out(`  Platform ID: ${owner.tenantId}`);
-  out(`  Console:     ${webUrl(config)}  (${running ? "running" : "stopped, run 'rawaq start'"})`);
+  out(`  Console:     ${webUrl(config)}  (${running ? "running" : T("stopped, run 'rawaq start'")})`);
   out("");
-  out("Sign in");
+  out(T("Sign in"));
   out("  rawaq open      opens the console already signed in (one-time link, expires in 1 minute)");
   out("  rawaq passwd    sets a password if you also want to sign in by typing it");
   out("  rawaq login     signs the terminal in for skills, roles, plugins, agents, approvals and plan");
-  out("Add other people from the console, Users page.");
+  out(T("Add other people from the console, Users page."));
 }
 
-export const HELP = `${APP_NAME} CLI (rawaq) ${VERSION}
+/** rawaq lang [code]: list the languages (flag, code, name, tick on the current one) or save a new one for every later run. */
+export async function lang(args, { chat = false } = {}) {
+  const code = args[0];
+  const list = () => LANGUAGES.map(([c, name, flag]) => `  ${c === currentLanguage() ? "✓" : " "} ${flag}  ${c.padEnd(3)} ${name}`).join("\n");
+  if (code && !setLanguage(code)) throw new CliError(T("Unknown language '{0}'. Choose one of: {1}", code, LANGUAGES.map(([c]) => c).join(", ")), 2);
+  const [, name, flag] = languageInfo();
+  if (code) out(`${flag} ✓ ${T("Language set: {0}", name)}`);
+  else out(`${T("Language")}: ${flag} ${name}`);
+  out(`\n${list()}\n\n${T("Change it with: rawaq lang <code> (or /lang in chat)")}`);
+  if (chat && code) out(T("Menus and the help list switch fully the next time you start rawaq."));
+}
+
+export const HELP = translateHelp(`${APP_NAME} CLI (rawaq) ${VERSION}
 
 Usage: rawaq [command] [options]        rawaq help = this list
 
@@ -517,6 +530,7 @@ DATA AND VERSIONS
   rollback [--yes]         Go back to the version saved before the last update (asks first)
   uninstall [--purge] [--yes]   Remove the package; --purge also deletes local data
   version | about          Version | logo and copyright
+  lang [code]              Show or change the language
 
 CATALOG (platform running and 'rawaq login' done)
   skills    list | actions | add --file F | enable|disable|remove KEY
@@ -538,7 +552,7 @@ HOW THE WEB CONSOLE WORKS
   Happens:    free models only; a model is checked before use; quota use and warnings show in the console.
   Never:      no paid model is used, no model weights are downloaded, no provider is activated without your key,
               keys are never printed or logged, external databases are never dropped.
-`;
+`);
 
 export { runSupervisor };
 

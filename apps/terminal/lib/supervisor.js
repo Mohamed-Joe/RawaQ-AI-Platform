@@ -4,6 +4,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { APP_DIR, CLI_ENTRY, CliError, VERSION, apiUrl, ensureDirs, paths, probe, requireBundledApp, requireConfig, sleep, webUrl } from "./core.js";
 import { startEmbedded } from "./embedded-db.js";
+import { T } from "./i18n.js";
 
 const HEARTBEAT_MS = 5000;
 const STALE_MS = 20000;
@@ -36,7 +37,7 @@ export async function startSupervisor() {
     await sleep(1000);
     if (await probe(`${apiUrl(config)}/health`) && await probe(`${webUrl(config)}/health`)) return { alreadyRunning: false };
   }
-  throw new CliError("Services did not become healthy within 90 seconds. Run 'rawaq status' and 'rawaq logs'.", 3);
+  throw new CliError(T("Services did not become healthy within 90 seconds. Run 'rawaq status' and 'rawaq logs'."), 3);
 }
 
 export async function stopSupervisor() {

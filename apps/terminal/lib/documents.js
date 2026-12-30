@@ -7,6 +7,7 @@ import { extname, join } from "node:path";
 import { promisify } from "node:util";
 import { inflateRawSync, inflateSync, gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
+import { T } from "./i18n.js";
 
 const run = promisify(execFile);
 const LIMIT = 30 * 1024 * 1024;
@@ -238,7 +239,7 @@ function printable(buffer) {
 }
 
 function listed(label, entries) {
-  const out = [`${label} with ${entries.length} entries:`, ...entries.slice(0, 500).map(([name]) => name)];
+  const out = [T("{0} with {1} entries:", label, entries.length), ...entries.slice(0, 500).map(([name]) => name)];
   let used = 0;
   for (const [name, read] of entries) {
     if (used > 60_000 || !read || PRIVATE.test(name) || name.endsWith("/")) continue;
@@ -277,17 +278,17 @@ function other(name, buffer, ext) {
   if (buffer.toString("ascii", 257, 262) === "ustar") return listed("Tar archive", tar(buffer));
   if (isText(buffer)) return buffer.toString("utf8");
   if (buffer[0] === 0xff && buffer[1] === 0xfe) return buffer.subarray(2).toString("utf16le");
-  const kind = KINDS.find(([magic]) => magic.every((byte, i) => buffer[i] === byte))?.[1] ?? "binary file";
+  const kind = KINDS.find(([magic]) => magic.every((byte, i) => buffer[i] === byte))?.[1] ?? T("binary file");
   const strings = printable(buffer);
-  return [`${name}: ${kind}${ext ? ` (${ext})` : ""}, ${buffer.length} bytes, SHA-256 ${createHash("sha256").update(buffer).digest("hex")}.`,
-    "It cannot be read as text. " + (strings ? "Readable fragments found inside it:\n" + strings : "No readable fragments were found.")].join("\n");
+  return [T("{0}: {1}{2}, {3} bytes, SHA-256 {4}.", name, kind, ext ? ` (${ext})` : "", buffer.length, createHash("sha256").update(buffer).digest("hex")),
+    "It cannot be read as text. " + (strings ? "Readable fragments found inside it:\n" + strings : T("No readable fragments were found."))].join("\n");
 }
 
 /** Returns the text of any file, or throws an Error that says why it was refused. */
 export async function extractDocument(name, data) {
   const buffer = Buffer.from(data), ext = extname(name).toLowerCase();
-  if (!buffer.length) throw new Error(`${name} is empty.`);
-  if (buffer.length > 20 * 1024 * 1024) throw new Error(`${name} is larger than 20 MB.`);
+  if (!buffer.length) throw new Error(T("{0} is empty.", name));
+  if (buffer.length > 20 * 1024 * 1024) throw new Error(T("{0} is larger than 20 MB.", name));
   let text;
   try {
     if (ext === ".pdf") text = await pdf(buffer);
@@ -299,6 +300,6 @@ export async function extractDocument(name, data) {
     throw new Error(`${name}: ${error instanceof RangeError ? "the file is damaged" : error.message}.`.replace(/\.\.$/, "."));
   }
   const clean = text.replace(/\u0000/g, "").replace(/[\u0001-\u0008\u000b-\u001f]/g, "").trim();
-  if (!clean) throw new Error(`${name} has no readable text. Scanned pages can be attached as pictures.`);
+  if (!clean) throw new Error(T("{0} has no readable text. Scanned pages can be attached as pictures.", name));
   return clean;
 }

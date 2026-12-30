@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
 import { extractDocument } from "./documents.js";
+import { T } from "./i18n.js";
 
 const run = promisify(execFile);
 const PRIVATE_FILE = /(^\.)|secret|credential|password|token|id_rsa|id_ed25519|\.(pem|key|p12|pfx|keystore|jks|env)$/i;
@@ -22,10 +23,10 @@ async function stills(file, count) {
     await run("ffmpeg", ["-v", "error", "-i", file, "-vf", filter, "-frames:v", String(count), "-q:v", "6", join(dir, "f%02d.jpg")], { timeout: 60_000 });
     const pictures = await Promise.all((await readdir(dir)).sort().map((name) => readFile(join(dir, name))));
     const kept = pictures.filter((p) => p.length <= MAX_PICTURE);
-    if (!kept.length) throw new Error(`${basename(file)} could not be made small enough to send.`);
+    if (!kept.length) throw new Error(T("{0} could not be made small enough to send.", basename(file)));
     return kept.map((p) => dataUrl("jpeg", p));
   } catch (error) {
-    if (error.code === "ENOENT") throw new Error(`${basename(file)} needs ffmpeg on this computer (large pictures and videos). Attach it in the desktop app instead.`);
+    if (error.code === "ENOENT") throw new Error(T("{0} needs ffmpeg on this computer (large pictures and videos). Attach it in the desktop app instead.", basename(file)));
     throw error;
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
@@ -33,12 +34,12 @@ async function stills(file, count) {
 export async function readAttachment(file) {
   const name = basename(file), ext = extname(name).toLowerCase();
   const info = await stat(file).catch(() => null);
-  if (!info?.isFile()) throw new Error(`No file at ${file}.`);
-  if (PRIVATE_FILE.test(name)) throw new Error(`${name} looks private, so it is not attached.`);
-  if (info.size > 200 * 1024 * 1024) throw new Error(`${name} is larger than 200 MB.`);
-  if (PICTURES[ext]) return { name, pictures: info.size <= MAX_PICTURE ? [dataUrl(PICTURES[ext], await readFile(file))] : await stills(file, 1), note: `[Picture "${name}" is attached.]` };
-  if (VIDEOS.has(ext)) return { name, pictures: await stills(file, 3), note: `[Video "${name}": the pictures are still frames from it. Its sound is not included.]` };
-  if (info.size > 20 * 1024 * 1024) throw new Error(`${name} is larger than 20 MB.`);
+  if (!info?.isFile()) throw new Error(T("No file at {0}.", file));
+  if (PRIVATE_FILE.test(name)) throw new Error(T("{0} looks private, so it is not attached.", name));
+  if (info.size > 200 * 1024 * 1024) throw new Error(T("{0} is larger than 200 MB.", name));
+  if (PICTURES[ext]) return { name, pictures: info.size <= MAX_PICTURE ? [dataUrl(PICTURES[ext], await readFile(file))] : await stills(file, 1), note: T("[Picture \"{0}\" is attached.]", name) };
+  if (VIDEOS.has(ext)) return { name, pictures: await stills(file, 3), note: T("[Video \"{0}\": the pictures are still frames from it. Its sound is not included.]", name) };
+  if (info.size > 20 * 1024 * 1024) throw new Error(T("{0} is larger than 20 MB.", name));
   const text = await extractDocument(name, await readFile(file));
   return { name, pictures: [], note: `--- File: ${name} ---\n${text.slice(0, 45_000)}` };
 }
@@ -46,11 +47,11 @@ export async function readAttachment(file) {
 /** Reads a web page as plain text for the next message. Only http and https, 2 MB at most. */
 export async function readWebPage(address) {
   let url;
-  try { url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(address) ? address : `https://${address}`); } catch { throw new Error("That is not a web address."); }
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Only http and https addresses can be read.");
+  try { url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(address) ? address : `https://${address}`); } catch { throw new Error(T("That is not a web address.")); }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(T("Only http and https addresses can be read."));
   const res = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { accept: "text/html,text/plain" } });
-  if (!res.ok) throw new Error(`The page answered ${res.status}.`);
-  if (!/text\/|json|xml/.test(res.headers.get("content-type") ?? "")) throw new Error("This address is not a text page.");
+  if (!res.ok) throw new Error(T("The page answered {0}.", res.status));
+  if (!/text\/|json|xml/.test(res.headers.get("content-type") ?? "")) throw new Error(T("This address is not a text page."));
   const chunks = []; let size = 0;
   for await (const chunk of res.body) { chunks.push(chunk); size += chunk.length; if (size > 2_000_000) break; }
   const html = Buffer.concat(chunks).toString("utf8");
