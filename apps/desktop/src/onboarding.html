@@ -2,9 +2,10 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
 <title>RawaQ AI Platform</title><link rel="stylesheet" href="onboarding.css"></head>
-<body><div class="layout" id="layout">
+<body><div id="topbar"><img class="brand" src="logo.svg" alt="RawaQ AI Platform"><div id="menubar" role="menubar" aria-label="Application menu"></div></div>
+<div class="layout" id="layout">
 <aside id="side">
-  <div class="side-top"><img class="brand" src="logo.svg" alt="RawaQ AI Platform"><button class="ib" id="collapse" title="Hide sidebar" aria-label="Hide sidebar" data-i="panel"></button></div>
+  <div class="side-top"><span class="grow"></span><button class="ib" id="collapse" title="Hide sidebar" aria-label="Hide sidebar" data-i="panel"></button></div>
   <button class="row-btn" id="new" data-i="edit">New chat</button>
   <button class="row-btn" id="nav-search" data-i="search">Search chats</button>
   <div class="side-scroll">
@@ -15,7 +16,7 @@
   <button class="row-btn" id="nav-settings" data-i="gear">Settings</button>
 </aside>
 <main class="pane">
-  <header><button class="ib" id="go-back" type="button" title="Back (Alt+Left)" aria-label="Back" data-i="bleft" disabled></button><button class="ib" id="go-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" data-i="bright" disabled></button><div id="menubar" role="menubar" aria-label="Application menu"></div><button class="ib hidden" id="expand" title="Show sidebar" aria-label="Show sidebar" data-i="panel"></button>
+  <header><button class="ib" id="go-back" type="button" title="Back (Alt+Left)" aria-label="Back" data-i="bleft" disabled></button><button class="ib" id="go-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" data-i="bright" disabled></button><button class="ib hidden" id="expand" title="Show sidebar" aria-label="Show sidebar" data-i="panel"></button>
     <button class="model-btn" id="model-top" aria-haspopup="listbox"></button><span class="grow"></span><span class="head-title" id="title"></span><button class="ib" id="theme-toggle" type="button"></button></header>
 
   <section id="view-chat" class="view">

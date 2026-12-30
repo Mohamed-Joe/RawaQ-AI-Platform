@@ -428,8 +428,12 @@ ipcMain.handle("console:open", async (event, target) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Rejected: request did not come from the application window.");
   await findCli();
   const where = typeof target === "string" && CONSOLE_PATHS.has(target) ? target : "/";
-  await runCli(["open", `--path=${where}`], 60000);
-  return { ok: true };
+  // The desktop app is the local owner already: the single-use sign-in link opens in its own browser pane, so no sign-in page appears.
+  const printed = await runCli(["open", `--path=${where}`, "--print-url"], 60000);
+  const link = String(printed.stdout ?? printed).split(/\r?\n/).map((line) => line.trim()).find((line) => /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/]/.test(line));
+  if (!link) throw new Error("The console address could not be read. Run 'rawaq start' and try again.");
+  ensurePane().webContents.loadURL(link).catch(() => {});
+  return { ok: true, url: link.split("#")[0] };
 });
 
 // ---- Attachments: a folder the user picks and trusts, and the text of Word documents ----

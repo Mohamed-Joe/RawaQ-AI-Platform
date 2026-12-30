@@ -189,6 +189,7 @@ export async function openConsole(args = []) {
   const pathArg = args.find((a) => a.startsWith("--path="))?.slice(7) ?? "";
   const where = /^\/[a-z-]{1,40}$/.test(pathArg) ? pathArg : "/";
   const url = `${webUrl(config)}${where}#ticket=${encodeURIComponent(ticket.ticket)}&user=${encodeURIComponent(ticket.username)}`;
+  if (args.includes("--print-url")) { out(url); return; } // for the desktop app, which opens it in its own browser
   if (args.includes("--no-open") || !openInBrowser(url)) {
     out(T("Console: {0}", webUrl(config)));
     out(T("No browser was opened. Run 'rawaq open' on a machine with a graphical session to sign in."));
