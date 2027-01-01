@@ -272,11 +272,11 @@ Questions and bugs: [GitHub issues](https://github.com/Mohamed-Joe/RawaQ-AI-Plat
 
 Licensed under [Apache-2.0](LICENSE).
 
-© 2026 RawaQ AI Platform. All rights reserved.
+© 2027 RawaQ AI Platform. All rights reserved.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="apps/web/assets/signature-dark.svg">
-    <img src="apps/web/assets/signature-light.svg" alt="Signature of Mr. Joe, copyright 2026" width="260">
+    <img src="apps/web/assets/signature-light.svg" alt="Signature of Mr. Joe, copyright 2027" width="260">
   </picture>
 </p>
